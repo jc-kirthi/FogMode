@@ -1,0 +1,4 @@
+# Dependencies needed when packaging AWS Lambda handlers or running DHUNDH_BACKEND_MODE=aws
+-r requirements.txt
+boto3==1.35.90
+mangum==0.19.0

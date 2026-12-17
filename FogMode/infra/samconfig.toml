@@ -1,0 +1,9 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "dhundh-fog-mode"
+resolve_s3 = true
+s3_prefix = "dhundh-fog-mode"
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true

@@ -1,0 +1,315 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Dhundh - Fog Mode: Serverless two-train connection guardian using EventBridge,
+  AWS Lambda, DynamoDB (Streams + TTL + Conditional Writes), SNS, API Gateway, and CloudWatch.
+
+Parameters:
+  CorsAllowOrigins:
+    Type: String
+    Default: "*"
+    Description: Comma-separated allowed CORS origins for FastAPI (set to Amplify URL in production)
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        DHUNDH_BACKEND_MODE: aws
+        DHUNDH_CORS_ORIGINS: !Ref CorsAllowOrigins
+        TRIPS_TABLE: !Ref TripsTable
+        OBSERVATIONS_TABLE: !Ref ObservationsTable
+        ALERT_STATE_TABLE: !Ref AlertStateTable
+        NOTIFICATIONS_TABLE: !Ref NotificationsTable
+        HISTORY_TABLE: !Ref HistoryTable
+        EVENT_BUS_NAME: !Ref DhundhRiskBus
+        SNS_TOPIC_ARN: !Ref DhundhAlertsTopic
+
+Resources:
+  # ------------------------------------------------------------------ DynamoDB
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dhundh-trips
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+
+  ObservationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dhundh-observations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+
+  AlertStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dhundh-alert-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dhundh-notifications
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: created_at
+          KeyType: RANGE
+
+  HistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dhundh-history
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: history_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: history_id
+          KeyType: HASH
+
+  # -------------------------------------------------------- EventBridge & SNS
+  DhundhRiskBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: dhundh-risk-bus
+
+  DhundhAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: dhundh-alerts
+      DisplayName: Dhundh Fog Mode Alerts
+
+  SchedulerExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeIngestLambda
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt IngestFunction.Arn
+
+  # ------------------------------------------------------------------ Lambdas
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.ingest.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ObservationsTable
+        - CloudWatchPutMetricPolicy: {}
+
+  RiskEngineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.risk_engine.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ObservationsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref AlertStateTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref DhundhRiskBus
+        - CloudWatchPutMetricPolicy: {}
+      Events:
+        ObservationStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt ObservationsTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+
+  NotifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.notifier.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertStateTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotificationsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt DhundhAlertsTopic.TopicName
+        - CloudWatchPutMetricPolicy: {}
+      Events:
+        RiskChangedRule:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref DhundhRiskBus
+            Pattern:
+              source:
+                - dhundh.risk_engine
+              detail-type:
+                - risk.changed
+
+  DhundhHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.api_handler.lambda_handler
+      Environment:
+        Variables:
+          INGEST_LAMBDA_ARN: !GetAtt IngestFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ObservationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertStateTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotificationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HistoryTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref DhundhRiskBus
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt DhundhAlertsTopic.TopicName
+        - CloudWatchPutMetricPolicy: {}
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cloudwatch:DescribeAlarms
+                - scheduler:CreateSchedule
+                - scheduler:DeleteSchedule
+                - scheduler:GetSchedule
+                - scheduler:ListSchedules
+              Resource: "*"
+            - Effect: Allow
+              Action:
+                - iam:PassRole
+              Resource: !GetAtt SchedulerExecutionRole.Arn
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DhundhHttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+  # -------------------------------------------------------- CloudWatch Alarms
+  SilentFeedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Dhundh-SilentFeedAlarm
+      AlarmDescription: Alerts if no train observations are ingested during active monitoring.
+      Namespace: Dhundh/FogMode
+      MetricName: ObservationsIngested
+      Statistic: Sum
+      Period: 600
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+
+  StuckScheduleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Dhundh-StuckScheduleAlarm
+      AlarmDescription: Alerts if scheduled monitoring heartbeats stop firing.
+      Namespace: Dhundh/FogMode
+      MetricName: ScheduleHeartbeat
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+
+  RiskEngineErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Dhundh-RiskEngineErrors
+      AlarmDescription: Alerts on any unhandled exception in RiskEngineFunction.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref RiskEngineFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL for Dhundh backend
+    Value: !Sub "https://${DhundhHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlertsTopicArn:
+    Description: Amazon SNS Topic ARN for traveller notifications
+    Value: !Ref DhundhAlertsTopic
+  RiskBusName:
+    Description: EventBridge Bus name for risk.changed events
+    Value: !Ref DhundhRiskBus
