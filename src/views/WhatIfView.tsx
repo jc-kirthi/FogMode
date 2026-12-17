@@ -7,6 +7,7 @@ import type {
   RiskAssessment,
 } from '../api/types';
 import { StateBadge } from '../components/StateBadge';
+import { WhatIfComparisonChart } from '../components/SvgCharts';
 import { UI_COPY, type Lang } from '../i18n/translations';
 
 interface PinnedScenario {
@@ -69,12 +70,12 @@ export function WhatIfView({
 
   if (!detail) {
     return (
-      <div className="card">
+      <section className="panel">
         <h2 className="section-title">{copy.whatIfTitle}</h2>
         <p className="muted" style={{ marginTop: 8 }}>
-          Select or create a journey first to run What-If scenarios using the shared Monte Carlo risk engine.
+          Select or create a journey first to test What-If delay, transfer, and fog scenarios.
         </p>
-      </div>
+      </section>
     );
   }
 
@@ -127,21 +128,27 @@ export function WhatIfView({
       : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <section className="card">
-        <div className="section-header">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <section className="panel">
+        <div className="header-row">
           <div>
-            <h2 className="section-title">{copy.whatIfTitle}</h2>
+            <h1 className="editorial-title" style={{ fontSize: '1.35rem' }}>
+              {copy.whatIfTitle}
+            </h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Runs the exact 2,000-sample Monte Carlo engine without modifying the active journey or firing alerts.
+              Tests changes through the 2,000-sample risk engine without modifying your active journey or triggering alerts.
             </p>
           </div>
-          <span className="pill pill-sim">Non-Mutating Simulation</span>
+          <span className="meta-line">
+            <span className="meta-tag-sim">SIMULATION · NON-MUTATING</span>
+          </span>
         </div>
 
-        <div className="field-grid" style={{ marginTop: 14 }}>
+        <div className="field-grid" style={{ marginTop: 16 }}>
           <div className="field">
-            <label htmlFor="wif-l1">Leg 1 Delay: {leg1Delay} min</label>
+            <label htmlFor="wif-l1">
+              Train 1 Delay: <strong className="tabular">{leg1Delay} min</strong>
+            </label>
             <input
               id="wif-l1"
               type="range"
@@ -152,7 +159,9 @@ export function WhatIfView({
             />
           </div>
           <div className="field">
-            <label htmlFor="wif-l2">Leg 2 Delay: {leg2Delay} min</label>
+            <label htmlFor="wif-l2">
+              Train 2 Delay: <strong className="tabular">{leg2Delay} min</strong>
+            </label>
             <input
               id="wif-l2"
               type="range"
@@ -163,7 +172,12 @@ export function WhatIfView({
             />
           </div>
           <div className="field">
-            <label htmlFor="wif-tr">Transfer Adjust: {transferAdj >= 0 ? `+${transferAdj}` : transferAdj} min</label>
+            <label htmlFor="wif-tr">
+              Transfer Walk Adjust:{' '}
+              <strong className="tabular">
+                {transferAdj >= 0 ? `+${transferAdj}` : transferAdj} min
+              </strong>
+            </label>
             <input
               id="wif-tr"
               type="range"
@@ -174,7 +188,12 @@ export function WhatIfView({
             />
           </div>
           <div className="field">
-            <label htmlFor="wif-age">Observation Age: {obsAge} min {obsAge >= 12 ? '(Stale)' : ''}</label>
+            <label htmlFor="wif-age">
+              Observation Age:{' '}
+              <strong className="tabular">
+                {obsAge} min {obsAge >= 12 ? '(Stale)' : ''}
+              </strong>
+            </label>
             <input
               id="wif-age"
               type="range"
@@ -199,7 +218,7 @@ export function WhatIfView({
             </select>
           </div>
           <div className="field">
-            <label htmlFor="wif-pf">Leg 2 Platform Override</label>
+            <label htmlFor="wif-pf">Train 2 Platform Override</label>
             <input
               id="wif-pf"
               value={leg2Platform}
@@ -207,7 +226,7 @@ export function WhatIfView({
             />
           </div>
           <div className="field" style={{ justifyContent: 'flex-end' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label className="check-option">
               <input
                 type="checkbox"
                 checked={leg2Verified}
@@ -218,9 +237,13 @@ export function WhatIfView({
           </div>
         </div>
 
-        {err && <p style={{ color: '#b91c1c', marginTop: 10 }}>{err}</p>}
+        {err && (
+          <div className="notice-strip notice-error" role="alert" style={{ marginTop: 12 }}>
+            <span>{err}</span>
+          </div>
+        )}
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+        <div className="action-row" style={{ marginTop: 16 }}>
           <button
             type="button"
             className="btn btn-primary"
@@ -241,55 +264,85 @@ export function WhatIfView({
         </div>
       </section>
 
-      <div className="grid-2">
-        <section className="card">
-          <div className="section-header">
-            <h3 style={{ margin: 0 }}>Current Active Baseline</h3>
+      {(baseline || simulated) && (
+        <section className="panel">
+          <h3 className="subsection-title" style={{ marginBottom: 10 }}>
+            Baseline vs Simulated Risk Comparison
+          </h3>
+          <WhatIfComparisonChart baseline={baseline} simulated={simulated} />
+        </section>
+      )}
+
+      <div className="split-2">
+        <section className="panel">
+          <div className="header-row" style={{ alignItems: 'center' }}>
+            <h2 className="section-title">Current Active Baseline</h2>
             {baseline && <StateBadge state={baseline.state} />}
           </div>
           {baseline ? (
             <div style={{ marginTop: 12 }}>
-              <div className="hero-number tabular">{Math.round(baseline.p_miss * 100)}%</div>
-              <p className="muted">{baseline.headline}</p>
-              <div className="muted tabular">
-                Transfer: {baseline.transfer.min_minutes}–{baseline.transfer.max_minutes} min ·
-                Margin p50: {baseline.margin_p50_minutes} min
+              <div className={`verdict-big-num verdict-num-${baseline.state}`}>
+                {Math.round(baseline.p_miss * 100)}%
+              </div>
+              <p className="muted" style={{ margin: '6px 0' }}>
+                {baseline.headline}
+              </p>
+              <div className="meta-line tabular">
+                <span>
+                  Transfer {baseline.transfer.min_minutes}–{baseline.transfer.max_minutes} min
+                </span>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span>Margin p50: {baseline.margin_p50_minutes} min</span>
               </div>
             </div>
           ) : (
-            <p className="muted">No baseline evaluation yet.</p>
+            <p className="muted" style={{ marginTop: 12 }}>
+              No baseline evaluation recorded yet.
+            </p>
           )}
         </section>
 
-        <section className="card">
-          <div className="section-header">
-            <h3 style={{ margin: 0 }}>What-If Outcome</h3>
+        <section className="panel">
+          <div className="header-row" style={{ alignItems: 'center' }}>
+            <h2 className="section-title">What-If Outcome</h2>
             {simulated && <StateBadge state={simulated.state} />}
           </div>
           {simulated ? (
             <div style={{ marginTop: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                <div className="hero-number tabular">{Math.round(simulated.p_miss * 100)}%</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+                <div className={`verdict-big-num verdict-num-${simulated.state}`}>
+                  {Math.round(simulated.p_miss * 100)}%
+                </div>
                 {deltaPct !== null && (
-                  <span className="pill pill-neutral tabular">
+                  <span className="quiet-meta tabular" style={{ fontWeight: 700 }}>
                     {deltaPct >= 0 ? `+${deltaPct}%` : `${deltaPct}%`} vs baseline
                   </span>
                 )}
               </div>
-              <p className="muted">{simulated.headline}</p>
-              <div className="muted tabular">
-                Transfer: {simulated.transfer.min_minutes}–{simulated.transfer.max_minutes} min ·
-                Margin p50: {simulated.margin_p50_minutes} min · Label: {simulated.data_label}
+              <p className="muted" style={{ margin: '6px 0' }}>
+                {simulated.headline}
+              </p>
+              <div className="meta-line tabular">
+                <span>
+                  Transfer {simulated.transfer.min_minutes}–{simulated.transfer.max_minutes} min
+                </span>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span>Margin p50: {simulated.margin_p50_minutes} min</span>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span>{simulated.data_label}</span>
               </div>
-              <ul className="why-list">
+              <ul className="editorial-list" style={{ marginTop: 12 }}>
                 {simulated.why_factors.slice(0, 4).map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
               </ul>
               {simExplanation && (
-                <p style={{ marginTop: 10, marginBottom: 0, fontSize: '0.86rem' }}>
-                  <strong>Updated Recommendation:</strong> {simExplanation.next_action}
-                </p>
+                <>
+                  <hr className="panel-divider" />
+                  <div style={{ fontSize: '0.88rem' }}>
+                    <strong>Updated Recommendation:</strong> {simExplanation.next_action}
+                  </div>
+                </>
               )}
             </div>
           ) : (
@@ -301,9 +354,9 @@ export function WhatIfView({
       </div>
 
       {pinned.length > 0 && (
-        <section className="card">
-          <div className="section-header">
-            <h3 style={{ margin: 0 }}>Scenario Comparison History ({pinned.length})</h3>
+        <section className="panel">
+          <div className="header-row" style={{ alignItems: 'center' }}>
+            <h2 className="section-title">Pinned Scenarios ({pinned.length})</h2>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -312,15 +365,15 @@ export function WhatIfView({
               Clear Scenarios
             </button>
           </div>
-          <div style={{ overflowX: 'auto', marginTop: 12 }}>
-            <table className="data-table">
+          <div className="board-table-wrap" style={{ marginTop: 12 }}>
+            <table className="board-table">
               <thead>
                 <tr>
                   <th>Scenario</th>
-                  <th>Leg 1 / Leg 2 Delay</th>
+                  <th>Train 1 / Train 2 Delay</th>
                   <th>Transfer / Age</th>
                   <th>Fog / Platform</th>
-                  <th>State</th>
+                  <th>Signal</th>
                   <th>Miss Risk (Delta)</th>
                   <th>Margin p50</th>
                 </tr>
@@ -331,14 +384,15 @@ export function WhatIfView({
                     <td>
                       <strong>{sc.label}</strong>
                     </td>
-                    <td className="tabular">
+                    <td className="mono">
                       +{sc.leg1Delay}m / +{sc.leg2Delay}m
                     </td>
-                    <td className="tabular">
+                    <td className="mono">
                       {sc.transferAdj >= 0 ? `+${sc.transferAdj}` : sc.transferAdj}m / {sc.obsAge}m
                     </td>
                     <td>
-                      {sc.fogOverride ? sc.fogOverride.replace('_', ' ') : 'Default'} · PF {sc.platform}
+                      {sc.fogOverride ? sc.fogOverride.replace('_', ' ') : 'Default'} · PF{' '}
+                      {sc.platform}
                     </td>
                     <td>
                       <StateBadge state={sc.result.state} />
@@ -346,7 +400,7 @@ export function WhatIfView({
                     <td className="tabular">
                       <strong>{Math.round(sc.result.p_miss * 100)}%</strong>{' '}
                       {sc.deltaPct !== null && (
-                        <span className="muted">
+                        <span className="quiet-meta">
                           ({sc.deltaPct >= 0 ? `+${sc.deltaPct}%` : `${sc.deltaPct}%`})
                         </span>
                       )}

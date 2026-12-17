@@ -69,12 +69,12 @@ export function NotificationsView({
 
   if (!detail) {
     return (
-      <div className="card">
-        <h2 className="section-title">Notifications &amp; SNS Audit</h2>
+      <section className="panel">
+        <h2 className="section-title">{copy.notificationsTitle}</h2>
         <p className="muted" style={{ marginTop: 8 }}>
-          Select a journey to inspect SNS notification dispatches, EventBridge `risk.changed` events, and conditional-write deduplication state.
+          Select a journey to inspect dispatched alerts, EventBridge transitions, and deduplication state.
         </p>
-      </div>
+      </section>
     );
   }
 
@@ -99,12 +99,12 @@ export function NotificationsView({
 
   async function triggerLocalDemoAlert() {
     const latestNotif = notifications[0];
-    const title = latestNotif?.subject || `Dhundh Local Demo: ${detail?.journey.title}`;
+    const title = latestNotif?.subject || `Dhundh Local Preview: ${detail?.journey.title}`;
     const body =
       latestNotif?.message ||
-      `Current state: ${detail?.latest_assessment?.state || 'UNKNOWN'} (${Math.round(
+      `Current signal: ${detail?.latest_assessment?.state || 'UNKNOWN'} (${Math.round(
         (detail?.latest_assessment?.p_miss ?? 0) * 100
-      )}% miss risk). Local browser demo only — not AWS SNS.`;
+      )}% miss risk). Local browser demo only — not live SMS/AWS SNS.`;
     if ('Notification' in window) {
       if (Notification.permission === 'granted') {
         new Notification(title, { body });
@@ -124,80 +124,108 @@ export function NotificationsView({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <section className="card">
-        <div className="section-header">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <section className="panel">
+        <div className="header-row">
           <div>
-            <h2 className="section-title">{copy.notificationsTitle}</h2>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              Language: <strong>{detail.journey.traveller.language === 'hi' ? 'Hindi (हिंदी)' : 'English'}</strong> ·
-              Local alerts are recorded in <code>LOCAL_SNS_RUNTIME</code> (real AWS SNS is only active when deployed with AWS credentials).
-            </p>
+            <h1 className="editorial-title" style={{ fontSize: '1.35rem' }}>
+              {copy.notificationsTitle}
+            </h1>
+            <div className="meta-line" style={{ marginTop: 6 }}>
+              <span>
+                Language: <strong>{detail.journey.traveller.language === 'hi' ? 'Hindi (हिंदी)' : 'English'}</strong>
+              </span>
+              {alertState && (
+                <>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span className="tabular">
+                    Guard v{alertState.version} · Key: {alertState.last_dedup_key || 'none'}
+                  </span>
+                </>
+              )}
+              {alarms && (
+                <>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span className={alarms.status === 'OK' ? 'meta-fresh-Live' : 'meta-fresh-Stale'}>
+                    Alarms: {alarms.status} ({alarms.alarms_in_alert} alerting)
+                  </span>
+                </>
+              )}
+            </div>
           </div>
-          {alertState && (
-            <span className="pill pill-neutral tabular">
-              AlertState v{alertState.version} · Key: {alertState.last_dedup_key || 'none'}
-            </span>
-          )}
-          {alarms && (
-            <span className={`pill ${alarms.status === 'OK' ? 'pill-live' : 'pill-stale'}`}>
-              CloudWatch Alarms: {alarms.status} ({alarms.alarms_in_alert} alerting)
-            </span>
-          )}
+
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={unreadCount === 0}
+              onClick={markAllRead}
+            >
+              Mark All Read ({unreadCount})
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void triggerLocalDemoAlert()}
+            >
+              Preview Browser Alert
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
-          {(['ALL', 'ACT', 'WATCH', 'UNKNOWN', 'CALM'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              className={`btn btn-sm ${stateFilter === st ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setStateFilter(st)}
-            >
-              {st}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={unreadCount === 0}
-            onClick={markAllRead}
-          >
-            Mark All Read ({unreadCount} unread)
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => void triggerLocalDemoAlert()}
-          >
-            Test Local Browser Notification
-          </button>
+        <div style={{ marginTop: 14 }}>
+          <div className="filter-bar" role="tablist" aria-label="Filter alerts by signal">
+            {(['ALL', 'ACT', 'WATCH', 'UNKNOWN', 'CALM'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                role="tab"
+                aria-selected={stateFilter === st}
+                className={`filter-tab ${stateFilter === st ? 'active' : ''}`}
+                onClick={() => setStateFilter(st)}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
-        {demoNotice && <p className="muted" style={{ marginTop: 8 }}>{demoNotice}</p>}
+
+        {demoNotice && (
+          <p className="muted" style={{ marginTop: 10 }}>
+            {demoNotice}
+          </p>
+        )}
 
         {filteredNotifications.length === 0 ? (
-          <p className="muted" style={{ marginTop: 14 }}>
+          <p className="muted" style={{ marginTop: 16 }}>
             No notifications match this filter for the current journey.
           </p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14 }}>
+          <div className="inbox-list" style={{ marginTop: 16 }}>
             {filteredNotifications.map((n) => {
               const isRead = readIds.has(n.notification_id);
               return (
                 <div
                   key={n.notification_id}
-                  className="kpi-box"
-                  style={{ borderLeft: isRead ? undefined : '4px solid #0f172a' }}
+                  className={`inbox-row ${isRead ? '' : 'unread'}`}
                 >
-                  <div className="section-header">
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div className="header-row" style={{ alignItems: 'center' }}>
+                    <div className="action-row" style={{ gap: 8 }}>
                       {n.metadata?.state && <StateBadge state={n.metadata.state} />}
-                      <strong>{n.subject}</strong>
-                      {!isRead && <span className="pill pill-sim">Unread</span>}
+                      <strong style={{ fontSize: '0.96rem' }}>{n.subject}</strong>
+                      {!isRead && (
+                        <span className="meta-tag-sim" style={{ fontSize: '0.78rem' }}>
+                          Unread
+                        </span>
+                      )}
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span className="pill pill-neutral">{n.delivery_mode}</span>
-                      {n.metadata?.is_simulated && <span className="pill pill-sim">Simulated</span>}
+                    <div className="action-row" style={{ gap: 8 }}>
+                      <span className="quiet-meta">{n.delivery_mode}</span>
+                      {n.metadata?.is_simulated && (
+                        <span className="meta-tag-sim" style={{ fontSize: '0.78rem' }}>
+                          Simulated
+                        </span>
+                      )}
                       {!isRead && (
                         <button
                           type="button"
@@ -209,10 +237,13 @@ export function NotificationsView({
                       )}
                     </div>
                   </div>
-                  <p style={{ margin: '8px 0 4px', whiteSpace: 'pre-line' }}>{n.message}</p>
-                  <div className="muted" style={{ fontSize: '0.78rem' }}>
-                    Channels: {n.channels.join(', ')} · Status: {n.status} · Time:{' '}
-                    {new Date(n.created_at).toLocaleString()}
+                  <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{n.message}</p>
+                  <div className="meta-line">
+                    <span>Channels: {n.channels.join(', ')}</span>
+                    <span className="meta-sep" aria-hidden="true">·</span>
+                    <span>Status: {n.status}</span>
+                    <span className="meta-sep" aria-hidden="true">·</span>
+                    <span className="tabular">{new Date(n.created_at).toLocaleString()}</span>
                   </div>
                 </div>
               );
@@ -221,19 +252,19 @@ export function NotificationsView({
         )}
       </section>
 
-      <section className="card">
-        <h3 style={{ margin: 0 }}>EventBridge Bus Trace (`risk.changed`)</h3>
+      <section className="panel">
+        <h2 className="section-title">Dispatch &amp; Deduplication Trace (`risk.changed`)</h2>
         {events.length === 0 ? (
           <p className="muted" style={{ marginTop: 10 }}>
-            No EventBridge state-change events emitted yet.
+            No state-change events emitted yet for this journey.
           </p>
         ) : (
-          <div style={{ overflowX: 'auto', marginTop: 10 }}>
-            <table className="data-table">
+          <div className="board-table-wrap" style={{ marginTop: 12 }}>
+            <table className="board-table">
               <thead>
                 <tr>
                   <th>Time</th>
-                  <th>Transition</th>
+                  <th>Signal Transition</th>
                   <th>Miss Risk</th>
                   <th>Policy Decision</th>
                 </tr>
@@ -248,15 +279,17 @@ export function NotificationsView({
                   };
                   return (
                     <tr key={ev.event_id}>
-                      <td className="tabular">{new Date(ev.created_at).toLocaleTimeString()}</td>
+                      <td className="mono">{new Date(ev.created_at).toLocaleTimeString()}</td>
                       <td>
                         {d.previous_state || 'INIT'} → <strong>{d.state}</strong>
                       </td>
                       <td className="tabular">
                         {d.p_miss !== undefined ? `${Math.round(d.p_miss * 100)}%` : '—'}
                       </td>
-                      <td>
-                        {d.alert_decision?.should_notify ? 'Notified' : 'Gated'}:{' '}
+                      <td className="muted">
+                        <strong>
+                          {d.alert_decision?.should_notify ? 'Notified' : 'Suppressed'}:
+                        </strong>{' '}
                         {d.alert_decision?.reason}
                       </td>
                     </tr>

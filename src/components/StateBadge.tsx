@@ -9,7 +9,7 @@ const ICONS: Record<RiskState, string> = {
 
 export function StateBadge({ state }: { state: RiskState }) {
   return (
-    <span className={`state-badge state-${state}`} aria-label={`Connection state: ${state}`}>
+    <span className={`signal-tag signal-${state}`} aria-label={`Connection signal: ${state}`}>
       <span aria-hidden="true">{ICONS[state]}</span>
       <span>{state}</span>
     </span>

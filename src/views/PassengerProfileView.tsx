@@ -57,12 +57,12 @@ export function PassengerProfileView({
 
   if (!detail) {
     return (
-      <div className="card">
-        <h2 className="section-title">Passenger Profile</h2>
+      <section className="panel">
+        <h2 className="section-title">{copy.profileTitle}</h2>
         <p className="muted" style={{ marginTop: 8 }}>
-          Create or select a journey (or start a replay) to configure traveller mobility, early-alert thresholds, and SNS preferences.
+          Create or select a journey (or start a simulation) to adjust mobility assistance, alert thresholds, and delivery preferences.
         </p>
-      </div>
+      </section>
     );
   }
 
@@ -83,41 +83,50 @@ export function PassengerProfileView({
       sns_email: email.trim() || null,
       sns_push_enabled: pushEnabled,
     });
-    setSavedMsg('Profile saved and connection risk recalculated.');
+    setSavedMsg('Preferences saved and connection risk recalculated.');
   }
 
   return (
-    <form className="card" onSubmit={handleSubmit}>
-      <h2 className="section-title">{copy.profileTitle}</h2>
+    <form className="panel" onSubmit={handleSubmit}>
+      <h1 className="editorial-title" style={{ fontSize: '1.35rem' }}>
+        {copy.profileTitle}
+      </h1>
       <p className="muted" style={{ marginTop: 4 }}>
-        Mobility settings adjust station transfer walk ranges; alert thresholds preserve PPT defaults (15% / 50%) unless early alerting is enabled.
+        Adjusts junction transfer walk duration and how early Dhundh escalates connection alerts.
       </p>
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+      <hr className="panel-divider" />
+
+      {/* Section 1: Mobility & Transfer Pace */}
+      <div className="step-heading">
+        <span className="step-num">01</span>
+        <h2 className="subsection-title">Mobility &amp; Transfer Pace</h2>
+      </div>
+      <div className="action-row" style={{ marginBottom: 14 }}>
         <button
           type="button"
-          className={`toggle-chip ${elderly ? 'active' : ''}`}
+          className={`toggle-btn ${elderly ? 'active' : ''}`}
           onClick={() => setElderly(!elderly)}
         >
           Elderly Traveller
         </button>
         <button
           type="button"
-          className={`toggle-chip ${wheelchair ? 'active' : ''}`}
+          className={`toggle-btn ${wheelchair ? 'active' : ''}`}
           onClick={() => setWheelchair(!wheelchair)}
         >
           Wheelchair Assistance
         </button>
         <button
           type="button"
-          className={`toggle-chip ${heavyLuggage ? 'active' : ''}`}
+          className={`toggle-btn ${heavyLuggage ? 'active' : ''}`}
           onClick={() => setHeavyLuggage(!heavyLuggage)}
         >
           Heavy Luggage
         </button>
       </div>
 
-      <div className="field-grid" style={{ marginTop: 16 }}>
+      <div className="field-grid">
         <div className="field">
           <label htmlFor="prof-bags">Luggage Count</label>
           <input
@@ -130,7 +139,7 @@ export function PassengerProfileView({
           />
         </div>
         <div className="field">
-          <label htmlFor="prof-walk">Walking Speed</label>
+          <label htmlFor="prof-walk">Walking Pace</label>
           <select
             id="prof-walk"
             value={walkingSpeed}
@@ -141,20 +150,30 @@ export function PassengerProfileView({
             <option value="brisk">Brisk (-1–2 min)</option>
           </select>
         </div>
+      </div>
+
+      <hr className="panel-divider" />
+
+      {/* Section 2: Alert Sensitivity & Language */}
+      <div className="step-heading">
+        <span className="step-num">02</span>
+        <h2 className="subsection-title">Alert Sensitivity &amp; Language</h2>
+      </div>
+      <div className="field-grid">
         <div className="field">
-          <label htmlFor="prof-tone">Alert Tone</label>
+          <label htmlFor="prof-tone">Alert Timing Preference</label>
           <select
             id="prof-tone"
             value={alertTone}
             onChange={(e) => setAlertTone(e.target.value as 'gentle' | 'standard' | 'early')}
           >
-            <option value="standard">Standard (Balanced cost policy)</option>
-            <option value="early">Early (Lower false-alarm penalty)</option>
-            <option value="gentle">Gentle (Minimize noise)</option>
+            <option value="standard">Standard (Balanced policy)</option>
+            <option value="early">Early (Warn sooner on delays)</option>
+            <option value="gentle">Gentle (Minimize alert noise)</option>
           </select>
         </div>
         <div className="field">
-          <label htmlFor="prof-lang">Notification &amp; UI Language</label>
+          <label htmlFor="prof-lang">App &amp; Alert Language</label>
           <select
             id="prof-lang"
             value={profileLang}
@@ -166,26 +185,25 @@ export function PassengerProfileView({
         </div>
       </div>
 
-      <div className="kpi-box" style={{ marginTop: 16 }}>
-        <strong>Configurable Alert Thresholds (PPT Default: CALM &lt;15%, WATCH 15–50%, ACT &gt;50%)</strong>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-          <label style={{ display: 'flex', gap: 8, fontSize: '0.88rem' }}>
-            <input
-              type="checkbox"
-              checked={earlyEnabled}
-              onChange={(e) => setEarlyEnabled(e.target.checked)}
-            />
-            Enable personalised early ACT threshold (42%) for elderly / wheelchair / early tone
-          </label>
-          <label style={{ display: 'flex', gap: 8, fontSize: '0.88rem' }}>
-            <input
-              type="checkbox"
-              checked={useCustomThresh}
-              onChange={(e) => setUseCustomThresh(e.target.checked)}
-            />
-            Override custom ACT threshold: <strong>{customThreshPct}%</strong>
-          </label>
-          {useCustomThresh && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 }}>
+        <label className="check-option">
+          <input
+            type="checkbox"
+            checked={earlyEnabled}
+            onChange={(e) => setEarlyEnabled(e.target.checked)}
+          />
+          Enable earlier ACT escalation (42%) for elderly / wheelchair / early preference (default is 50%)
+        </label>
+        <label className="check-option">
+          <input
+            type="checkbox"
+            checked={useCustomThresh}
+            onChange={(e) => setUseCustomThresh(e.target.checked)}
+          />
+          Set custom ACT threshold: <strong className="tabular">{customThreshPct}%</strong>
+        </label>
+        {useCustomThresh && (
+          <div className="field" style={{ maxWidth: 320 }}>
             <input
               type="range"
               min={25}
@@ -193,50 +211,56 @@ export function PassengerProfileView({
               value={customThreshPct}
               onChange={(e) => setCustomThreshPct(Number(e.target.value))}
             />
-          )}
+          </div>
+        )}
+      </div>
+
+      <hr className="panel-divider" />
+
+      {/* Section 3: Delivery Channels */}
+      <div className="step-heading">
+        <span className="step-num">03</span>
+        <h2 className="subsection-title">Alert Delivery Channels (Local Emulator)</h2>
+      </div>
+      <div className="field-grid">
+        <div className="field">
+          <label htmlFor="prof-sms">Mobile Number for SMS (optional)</label>
+          <input
+            id="prof-sms"
+            placeholder="+9198XXXXXXXX"
+            value={sms}
+            onChange={(e) => setSms(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="prof-email">Email Address (optional)</label>
+          <input
+            id="prof-email"
+            type="email"
+            placeholder="traveller@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ justifyContent: 'flex-end' }}>
+          <label className="check-option">
+            <input
+              type="checkbox"
+              checked={pushEnabled}
+              onChange={(e) => setPushEnabled(e.target.checked)}
+            />
+            Enable Push Notifications
+          </label>
         </div>
       </div>
 
-      <div className="kpi-box" style={{ marginTop: 16 }}>
-        <strong>SNS Delivery Channels (Local Runtime Emulator)</strong>
-        <div className="field-grid" style={{ marginTop: 10 }}>
-          <div className="field">
-            <label htmlFor="prof-sms">SMS Number (optional)</label>
-            <input
-              id="prof-sms"
-              placeholder="+9198XXXXXXXX"
-              value={sms}
-              onChange={(e) => setSms(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="prof-email">Email (optional)</label>
-            <input
-              id="prof-email"
-              type="email"
-              placeholder="traveller@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <div className="field" style={{ justifyContent: 'flex-end' }}>
-            <label style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={pushEnabled}
-                onChange={(e) => setPushEnabled(e.target.checked)}
-              />
-              Enable Push Alerts
-            </label>
-          </div>
-        </div>
-      </div>
+      <hr className="panel-divider" />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+      <div className="action-row">
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Save Profile &amp; Recalculate
+          Save Preferences &amp; Recalculate
         </button>
-        {savedMsg && <span style={{ color: '#0f766e', fontWeight: 600 }}>{savedMsg}</span>}
+        {savedMsg && <span className="meta-fresh-Live">{savedMsg}</span>}
       </div>
     </form>
   );

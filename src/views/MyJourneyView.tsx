@@ -48,6 +48,12 @@ function isoToLocalInput(iso: string): string {
   )}:${pad(dt.getMinutes())}`;
 }
 
+function formatPreviewTime(val: string): string {
+  const dt = new Date(val);
+  if (Number.isNaN(dt.getTime())) return '--:--';
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export function MyJourneyView({
   lang,
   journeys,
@@ -129,6 +135,13 @@ export function MyJourneyView({
     setEditErr(null);
   }, [detail]);
 
+  const previewArr1 = new Date(leg1Arr);
+  const previewDep2 = new Date(leg2Dep);
+  const previewBufferMin =
+    !Number.isNaN(previewArr1.getTime()) && !Number.isNaN(previewDep2.getTime())
+      ? Math.round((previewDep2.getTime() - previewArr1.getTime()) / 60000)
+      : null;
+
   async function handleEditSubmit(e: FormEvent) {
     e.preventDefault();
     if (!detail) return;
@@ -136,11 +149,11 @@ export function MyJourneyView({
     const l1Arr = new Date(editLeg1Arr);
     const l2Dep = new Date(editLeg2Dep);
     if (Number.isNaN(l1Arr.getTime()) || Number.isNaN(l2Dep.getTime())) {
-      setEditErr('Please enter valid dates for Leg 1 arrival and Leg 2 departure.');
+      setEditErr('Please enter valid dates for First Train arrival and Connecting Train departure.');
       return;
     }
     if (l2Dep <= l1Arr) {
-      setEditErr('Leg 2 scheduled departure must be after Leg 1 scheduled arrival.');
+      setEditErr('Connecting Train scheduled departure must be after First Train scheduled arrival.');
       return;
     }
     await onUpdateJourney(detail.journey.journey_id, {
@@ -172,19 +185,19 @@ export function MyJourneyView({
     const d2Dep = new Date(leg2Dep);
     const d2Arr = new Date(leg2Arr);
     if ([d1Dep, d1Arr, d2Dep, d2Arr].some((d) => Number.isNaN(d.getTime()))) {
-      setFormErr('Please enter valid departure and arrival dates/times for both legs.');
+      setFormErr('Please enter valid departure and arrival dates/times for both trains.');
       return;
     }
     if (d1Arr <= d1Dep) {
-      setFormErr('Leg 1 scheduled arrival must be after Leg 1 scheduled departure.');
+      setFormErr('First train arrival must be after its departure.');
       return;
     }
     if (d2Dep <= d1Arr) {
-      setFormErr('Leg 2 scheduled departure must be after Leg 1 scheduled arrival.');
+      setFormErr('Connecting train departure must be after first train arrival.');
       return;
     }
     if (d2Arr <= d2Dep) {
-      setFormErr('Leg 2 scheduled arrival must be after Leg 2 scheduled departure.');
+      setFormErr('Connecting train arrival must be after its departure.');
       return;
     }
     if (leg1Orig.trim().length < 2 || junction.trim().length < 2 || leg2Dest.trim().length < 2) {
@@ -271,20 +284,21 @@ export function MyJourneyView({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Active Journey Status & Arm/Disarm */}
       {detail && (
-        <section className="card">
-          <div className="section-header">
+        <section className="panel">
+          <div className="header-row">
             <div>
               <h2 className="section-title">{detail.journey.title}</h2>
               <p className="muted" style={{ margin: '4px 0 0' }}>
-                {detail.journey.leg1.train_number} ({detail.journey.leg1.origin_station} →{' '}
-                {detail.journey.junction_station}) + {detail.journey.leg2.train_number} (
+                <span className="mono">{detail.journey.leg1.train_number}</span> (
+                {detail.journey.leg1.origin_station} → {detail.journey.junction_station}) +{' '}
+                <span className="mono">{detail.journey.leg2.train_number}</span> (
                 {detail.journey.junction_station} → {detail.journey.leg2.destination_station})
               </p>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="action-row">
               {detail.latest_assessment && <StateBadge state={detail.latest_assessment.state} />}
               <button
                 type="button"
@@ -292,38 +306,34 @@ export function MyJourneyView({
                 disabled={busy || detail.journey.status === 'COMPLETED'}
                 onClick={() => setEditing(!editing)}
               >
-                {editing ? 'Cancel Edit' : 'Edit Journey Details'}
+                {editing ? 'Cancel Edit' : 'Edit Itinerary'}
               </button>
               {!detail.journey.armed ? (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   disabled={busy || detail.journey.status === 'COMPLETED'}
                   onClick={() => onArm(detail.journey.journey_id)}
                 >
-                  {copy.armMonitoring} (EventBridge)
+                  {copy.armMonitoring}
                 </button>
               ) : (
-                <span className="pill pill-live">
-                  Schedule Active ({detail.schedule?.schedule_name}, retries: {detail.schedule?.max_retries ?? 0})
+                <span className="meta-line">
+                  <span className="meta-fresh-Live">Monitoring Active</span>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span className="quiet-meta">{detail.schedule?.schedule_name}</span>
                 </span>
               )}
             </div>
           </div>
 
           {editing && (
-            <form
-              onSubmit={handleEditSubmit}
-              style={{
-                marginTop: 14,
-                paddingTop: 14,
-                borderTop: '1px solid var(--border-fog)',
-              }}
-            >
-              <strong style={{ fontSize: '0.9rem' }}>Edit Active Journey Details</strong>
+            <form onSubmit={handleEditSubmit}>
+              <hr className="panel-divider" />
+              <strong style={{ fontSize: '0.92rem' }}>Edit Active Journey Details</strong>
               <div className="field-grid" style={{ marginTop: 10 }}>
                 <div className="field">
-                  <label htmlFor="ed-title">Title</label>
+                  <label htmlFor="ed-title">Trip Title</label>
                   <input
                     id="ed-title"
                     value={editTitle}
@@ -356,7 +366,7 @@ export function MyJourneyView({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ed-l1-arr">Leg 1 Junction Arrival</label>
+                  <label htmlFor="ed-l1-arr">Train 1 Junction Arrival</label>
                   <input
                     id="ed-l1-arr"
                     type="datetime-local"
@@ -366,7 +376,7 @@ export function MyJourneyView({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ed-l1-pf">Leg 1 Platform</label>
+                  <label htmlFor="ed-l1-pf">Train 1 Platform</label>
                   <input
                     id="ed-l1-pf"
                     value={editLeg1Pf}
@@ -374,7 +384,7 @@ export function MyJourneyView({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ed-l2-dep">Leg 2 Junction Departure</label>
+                  <label htmlFor="ed-l2-dep">Train 2 Junction Departure</label>
                   <input
                     id="ed-l2-dep"
                     type="datetime-local"
@@ -384,7 +394,7 @@ export function MyJourneyView({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ed-l2-pf">Leg 2 Platform</label>
+                  <label htmlFor="ed-l2-pf">Train 2 Platform</label>
                   <input
                     id="ed-l2-pf"
                     value={editLeg2Pf}
@@ -392,58 +402,53 @@ export function MyJourneyView({
                   />
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10 }}>
-                <label style={{ display: 'flex', gap: 6, fontSize: '0.84rem' }}>
+              <div className="action-row" style={{ marginTop: 10 }}>
+                <label className="check-option">
                   <input
                     type="checkbox"
                     checked={editLeg1PfVer}
                     onChange={(e) => setEditLeg1PfVer(e.target.checked)}
                   />
-                  Leg 1 platform verified
+                  Train 1 platform verified
                 </label>
-                <label style={{ display: 'flex', gap: 6, fontSize: '0.84rem' }}>
+                <label className="check-option">
                   <input
                     type="checkbox"
                     checked={editLeg2PfVer}
                     onChange={(e) => setEditLeg2PfVer(e.target.checked)}
                   />
-                  Leg 2 platform verified
+                  Train 2 platform verified
                 </label>
               </div>
               {editErr && (
-                <div className="banner banner-error" role="alert" style={{ marginTop: 10 }}>
+                <div className="notice-strip notice-error" role="alert" style={{ marginTop: 10 }}>
                   <span>{editErr}</span>
                 </div>
               )}
               <button
                 type="submit"
                 className="btn btn-primary btn-sm"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 12 }}
                 disabled={busy}
               >
-                Save Journey Updates &amp; Recalculate
+                Save Updates &amp; Recalculate
               </button>
             </form>
           )}
 
           {detail.journey.armed && (
-            <div
-              style={{
-                marginTop: 14,
-                paddingTop: 14,
-                borderTop: '1px solid var(--border-fog)',
-              }}
-            >
-              <strong style={{ fontSize: '0.88rem' }}>Close &amp; Disarm Journey</strong>
-              <div className="field-grid" style={{ marginTop: 8 }}>
+            <div>
+              <hr className="panel-divider" />
+              <strong style={{ fontSize: '0.9rem' }}>Close &amp; Archive Journey</strong>
+              <div className="field-grid" style={{ marginTop: 10 }}>
                 <div className="field">
-                  <label htmlFor="disarm-outcome">Outcome</label>
+                  <label htmlFor="disarm-outcome">Trip Outcome</label>
                   <select
                     id="disarm-outcome"
                     value={disarmOutcome}
                     onChange={(e) => setDisarmOutcome(e.target.value)}
                   >
-                    <option value="CAUGHT_ORIGINAL">Caught original Leg 2</option>
+                    <option value="CAUGHT_ORIGINAL">Caught original connecting train</option>
                     <option value="TOOK_BACKUP">Took alternative train</option>
                     <option value="COMPLETED">Completed</option>
                     <option value="CANCELLED">Cancelled</option>
@@ -471,7 +476,7 @@ export function MyJourneyView({
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 12 }}
                 disabled={busy}
                 onClick={() =>
                   onDisarm(detail.journey.journey_id, {
@@ -482,26 +487,26 @@ export function MyJourneyView({
                   })
                 }
               >
-                Disarm Schedule &amp; Log to History
+                {copy.disarmJourney}
               </button>
             </div>
           )}
         </section>
       )}
 
-      {/* Existing Journeys Switcher */}
+      {/* Saved Journeys Table */}
       {journeys.length > 0 && (
-        <section className="card">
+        <section className="panel">
           <h2 className="section-title">Saved Journeys ({journeys.length})</h2>
-          <div style={{ overflowX: 'auto', marginTop: 10 }}>
-            <table className="data-table">
+          <div className="board-table-wrap" style={{ marginTop: 12 }}>
+            <table className="board-table">
               <thead>
                 <tr>
-                  <th>Title</th>
-                  <th>Route</th>
-                  <th>Status</th>
-                  <th>Risk</th>
-                  <th>Action</th>
+                  <th>Journey</th>
+                  <th>Connection Route</th>
+                  <th>Monitoring</th>
+                  <th>Signal</th>
+                  <th>Switch</th>
                 </tr>
               </thead>
               <tbody>
@@ -510,16 +515,16 @@ export function MyJourneyView({
                     <td>
                       <strong>{item.journey.title}</strong>
                     </td>
-                    <td>
+                    <td className="mono">
                       {item.journey.leg1.train_number} → {item.journey.junction_station} →{' '}
                       {item.journey.leg2.train_number}
                     </td>
-                    <td>{item.journey.armed ? 'ARMED' : item.journey.status}</td>
+                    <td>{item.journey.armed ? 'Armed' : item.journey.status}</td>
                     <td>
                       {item.latest_assessment ? (
                         <StateBadge state={item.latest_assessment.state} />
                       ) : (
-                        <span className="muted">Not evaluated</span>
+                        <span className="quiet-meta">Not evaluated</span>
                       )}
                     </td>
                     <td>
@@ -528,7 +533,7 @@ export function MyJourneyView({
                         className="btn btn-secondary btn-sm"
                         onClick={() => onSelectJourney(item.journey.journey_id)}
                       >
-                        Select
+                        Open
                       </button>
                     </td>
                   </tr>
@@ -539,24 +544,191 @@ export function MyJourneyView({
         </section>
       )}
 
-      {/* Create New Two-Train Journey */}
-      <form className="card" onSubmit={handleSubmit}>
-        <h2 className="section-title">Create New Two-Train Journey</h2>
+      {/* Guided 5-Step Two-Train Journey Builder */}
+      <form className="panel" onSubmit={handleSubmit}>
+        <h2 className="section-title">Plan a Two-Train Connection</h2>
         <p className="muted" style={{ marginTop: 4 }}>
-          Enter Leg 1, Leg 2, junction transfer layout, and passenger mobility needs.
+          Follow the five steps below to configure your trains, junction transfer requirements, and backup service.
         </p>
 
-        <div className="field-grid" style={{ marginTop: 12 }}>
+        {/* Visual Route Preview before saving */}
+        <div className="journey-preview-band" style={{ marginTop: 14 }}>
+          <div className="quiet-meta" style={{ fontWeight: 700, marginBottom: 8 }}>
+            Live Route Preview
+          </div>
+          <div className="rail-timeline">
+            <div className="rail-leg-block" style={{ background: 'var(--bg-surface)' }}>
+              <div className="rail-leg-head">
+                <span className="rail-train-no">
+                  {leg1No || '-----'} · {leg1Name || 'First Train'}
+                </span>
+                <span className="quiet-meta mono">
+                  {leg1PfVerified && leg1Pf ? `PF ${leg1Pf}` : 'PF unverified'}
+                </span>
+              </div>
+              <div className="muted">
+                {leg1Orig.toUpperCase() || 'ORIG'} → <strong>{junction.toUpperCase() || 'JUNC'}</strong>
+              </div>
+              <div className="mono quiet-meta">
+                Dep {formatPreviewTime(leg1Dep)} → Arr {formatPreviewTime(leg1Arr)}
+              </div>
+            </div>
+
+            <div className="rail-transfer-node">
+              <div className="quiet-meta" style={{ fontWeight: 700 }}>
+                Transfer at {junction.toUpperCase() || 'JUNC'}
+              </div>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: 2 }}>
+                {previewBufferMin !== null ? `${previewBufferMin} min buffer` : 'Set times'}
+              </div>
+              <div className="quiet-meta">Cutoff {cutoff} min</div>
+            </div>
+
+            <div className="rail-leg-block" style={{ background: 'var(--bg-surface)' }}>
+              <div className="rail-leg-head">
+                <span className="rail-train-no">
+                  {leg2No || '-----'} · {leg2Name || 'Connecting Train'}
+                </span>
+                <span className="quiet-meta mono">
+                  {leg2PfVerified && leg2Pf ? `PF ${leg2Pf}` : 'PF unverified'}
+                </span>
+              </div>
+              <div className="muted">
+                <strong>{junction.toUpperCase() || 'JUNC'}</strong> → {leg2Dest.toUpperCase() || 'DEST'}
+              </div>
+              <div className="mono quiet-meta">
+                Dep {formatPreviewTime(leg2Dep)} → Arr {formatPreviewTime(leg2Arr)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <hr className="panel-divider" />
+
+        {/* Step 1: First Train Details */}
+        <div className="step-heading">
+          <span className="step-num">01</span>
+          <h3 className="subsection-title">First Train (Inbound to Junction)</h3>
+        </div>
+        <div className="field-grid">
           <div className="field">
-            <label htmlFor="j-title">Journey Title</label>
+            <label htmlFor="j-title">Trip Name</label>
             <input id="j-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </div>
+          <div className="field">
+            <label htmlFor="l1-no">Train Number</label>
+            <input id="l1-no" value={leg1No} onChange={(e) => setLeg1No(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l1-name">Train Name</label>
+            <input id="l1-name" value={leg1Name} onChange={(e) => setLeg1Name(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l1-orig">Origin Station Code</label>
+            <input id="l1-orig" value={leg1Orig} onChange={(e) => setLeg1Orig(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l1-dep">Scheduled Departure</label>
+            <input
+              id="l1-dep"
+              type="datetime-local"
+              value={leg1Dep}
+              onChange={(e) => setLeg1Dep(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="l1-arr">Scheduled Junction Arrival</label>
+            <input
+              id="l1-arr"
+              type="datetime-local"
+              value={leg1Arr}
+              onChange={(e) => setLeg1Arr(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="l1-pf">Arrival Platform</label>
+            <input id="l1-pf" value={leg1Pf} onChange={(e) => setLeg1Pf(e.target.value)} />
+          </div>
+        </div>
+        <label className="check-option" style={{ marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={leg1PfVerified}
+            onChange={(e) => setLeg1PfVerified(e.target.checked)}
+          />
+          First train platform verified
+        </label>
+
+        <hr className="panel-divider" />
+
+        {/* Step 2: Connecting Train Details */}
+        <div className="step-heading">
+          <span className="step-num">02</span>
+          <h3 className="subsection-title">Connecting Train (Departing Junction)</h3>
+        </div>
+        <div className="field-grid">
+          <div className="field">
+            <label htmlFor="l2-no">Train Number</label>
+            <input id="l2-no" value={leg2No} onChange={(e) => setLeg2No(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l2-name">Train Name</label>
+            <input id="l2-name" value={leg2Name} onChange={(e) => setLeg2Name(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l2-dest">Destination Station Code</label>
+            <input id="l2-dest" value={leg2Dest} onChange={(e) => setLeg2Dest(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="l2-dep">Scheduled Junction Departure</label>
+            <input
+              id="l2-dep"
+              type="datetime-local"
+              value={leg2Dep}
+              onChange={(e) => setLeg2Dep(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="l2-arr">Scheduled Destination Arrival</label>
+            <input
+              id="l2-arr"
+              type="datetime-local"
+              value={leg2Arr}
+              onChange={(e) => setLeg2Arr(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="l2-pf">Departure Platform</label>
+            <input id="l2-pf" value={leg2Pf} onChange={(e) => setLeg2Pf(e.target.value)} />
+          </div>
+        </div>
+        <label className="check-option" style={{ marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={leg2PfVerified}
+            onChange={(e) => setLeg2PfVerified(e.target.checked)}
+          />
+          Connecting train platform verified
+        </label>
+
+        <hr className="panel-divider" />
+
+        {/* Step 3: Connection Station */}
+        <div className="step-heading">
+          <span className="step-num">03</span>
+          <h3 className="subsection-title">Connection Station &amp; Corridor</h3>
+        </div>
+        <div className="field-grid">
           <div className="field">
             <label htmlFor="j-junc">Junction Station Code</label>
             <input id="j-junc" value={junction} onChange={(e) => setJunction(e.target.value)} required />
           </div>
           <div className="field">
-            <label htmlFor="j-corr">Fog Corridor ID</label>
+            <label htmlFor="j-corr">Fog Corridor</label>
             <input id="j-corr" value={corridorId} onChange={(e) => setCorridorId(e.target.value)} required />
           </div>
           <div className="field">
@@ -585,217 +757,124 @@ export function MyJourneyView({
           </div>
         </div>
 
-        <div className="grid-2" style={{ marginTop: 16 }}>
-          <div className="kpi-box">
-            <strong>Leg 1 — Inbound Train</strong>
-            <div className="field-grid" style={{ marginTop: 10 }}>
-              <div className="field">
-                <label htmlFor="l1-no">Train #</label>
-                <input id="l1-no" value={leg1No} onChange={(e) => setLeg1No(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l1-name">Train Name</label>
-                <input id="l1-name" value={leg1Name} onChange={(e) => setLeg1Name(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l1-orig">Origin Station</label>
-                <input id="l1-orig" value={leg1Orig} onChange={(e) => setLeg1Orig(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l1-dep">Scheduled Departure</label>
-                <input
-                  id="l1-dep"
-                  type="datetime-local"
-                  value={leg1Dep}
-                  onChange={(e) => setLeg1Dep(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="l1-arr">Scheduled Junction Arrival</label>
-                <input
-                  id="l1-arr"
-                  type="datetime-local"
-                  value={leg1Arr}
-                  onChange={(e) => setLeg1Arr(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="l1-pf">Arrival Platform</label>
-                <input id="l1-pf" value={leg1Pf} onChange={(e) => setLeg1Pf(e.target.value)} />
-              </div>
-            </div>
-            <label style={{ display: 'flex', gap: 8, marginTop: 8, fontSize: '0.84rem' }}>
-              <input
-                type="checkbox"
-                checked={leg1PfVerified}
-                onChange={(e) => setLeg1PfVerified(e.target.checked)}
-              />
-              Leg 1 platform verified
-            </label>
-          </div>
+        <hr className="panel-divider" />
 
-          <div className="kpi-box">
-            <strong>Leg 2 — Connecting Train</strong>
-            <div className="field-grid" style={{ marginTop: 10 }}>
-              <div className="field">
-                <label htmlFor="l2-no">Train #</label>
-                <input id="l2-no" value={leg2No} onChange={(e) => setLeg2No(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l2-name">Train Name</label>
-                <input id="l2-name" value={leg2Name} onChange={(e) => setLeg2Name(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l2-dest">Destination Station</label>
-                <input id="l2-dest" value={leg2Dest} onChange={(e) => setLeg2Dest(e.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="l2-dep">Scheduled Junction Departure</label>
-                <input
-                  id="l2-dep"
-                  type="datetime-local"
-                  value={leg2Dep}
-                  onChange={(e) => setLeg2Dep(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="l2-arr">Scheduled Destination Arrival</label>
-                <input
-                  id="l2-arr"
-                  type="datetime-local"
-                  value={leg2Arr}
-                  onChange={(e) => setLeg2Arr(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="l2-pf">Departure Platform</label>
-                <input id="l2-pf" value={leg2Pf} onChange={(e) => setLeg2Pf(e.target.value)} />
-              </div>
-            </div>
-            <label style={{ display: 'flex', gap: 8, marginTop: 8, fontSize: '0.84rem' }}>
-              <input
-                type="checkbox"
-                checked={leg2PfVerified}
-                onChange={(e) => setLeg2PfVerified(e.target.checked)}
-              />
-              Leg 2 platform verified
-            </label>
-          </div>
+        {/* Step 4: Passenger Requirements */}
+        <div className="step-heading">
+          <span className="step-num">04</span>
+          <h3 className="subsection-title">Passenger Requirements</h3>
         </div>
-
-        <div className="kpi-box" style={{ marginTop: 14 }}>
-          <strong>Traveller Transfer Profile</strong>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-            <button
-              type="button"
-              className={`toggle-chip ${elderly ? 'active' : ''}`}
-              onClick={() => setElderly(!elderly)}
-            >
-              Elderly Passenger
-            </button>
-            <button
-              type="button"
-              className={`toggle-chip ${wheelchair ? 'active' : ''}`}
-              onClick={() => setWheelchair(!wheelchair)}
-            >
-              Wheelchair Assistance
-            </button>
-            <div className="field" style={{ minWidth: 150 }}>
-              <label htmlFor="luggage-cnt">Luggage Bags</label>
-              <input
-                id="luggage-cnt"
-                type="number"
-                min={0}
-                max={8}
-                value={luggageCount}
-                onChange={(e) => setLuggageCount(Number(e.target.value))}
-              />
-            </div>
-            <div className="field" style={{ minWidth: 160 }}>
-              <label htmlFor="walk-speed">Walking Speed</label>
-              <select
-                id="walk-speed"
-                value={walkingSpeed}
-                onChange={(e) =>
-                  setWalkingSpeed(e.target.value as 'slow' | 'normal' | 'brisk')
-                }
-              >
-                <option value="slow">Slow (+2–4 min)</option>
-                <option value="normal">Normal</option>
-                <option value="brisk">Brisk (-1–2 min)</option>
-              </select>
-            </div>
-          </div>
+        <div className="action-row" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className={`toggle-btn ${elderly ? 'active' : ''}`}
+            onClick={() => setElderly(!elderly)}
+          >
+            Elderly Passenger
+          </button>
+          <button
+            type="button"
+            className={`toggle-btn ${wheelchair ? 'active' : ''}`}
+            onClick={() => setWheelchair(!wheelchair)}
+          >
+            Wheelchair Assistance
+          </button>
         </div>
-
-        <div className="kpi-box" style={{ marginTop: 14 }}>
-          <strong>Backup Candidate Service (Optional)</strong>
-          <div className="field-grid" style={{ marginTop: 8 }}>
-            <div className="field">
-              <label htmlFor="bk-no">Backup Train #</label>
-              <input id="bk-no" value={backupNo} onChange={(e) => setBackupNo(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="bk-name">Backup Name</label>
-              <input id="bk-name" value={backupName} onChange={(e) => setBackupName(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="bk-dep">Departure</label>
-              <input
-                id="bk-dep"
-                type="datetime-local"
-                value={backupDep}
-                onChange={(e) => setBackupDep(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bk-arr">Arrival</label>
-              <input
-                id="bk-arr"
-                type="datetime-local"
-                value={backupArr}
-                onChange={(e) => setBackupArr(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="bk-pf">Platform</label>
-              <input id="bk-pf" value={backupPf} onChange={(e) => setBackupPf(e.target.value)} />
-            </div>
-          </div>
-          <label style={{ display: 'flex', gap: 8, marginTop: 8, fontSize: '0.84rem' }}>
+        <div className="field-grid">
+          <div className="field">
+            <label htmlFor="luggage-cnt">Luggage Bags</label>
             <input
-              type="checkbox"
-              checked={backupPfVerified}
-              onChange={(e) => setBackupPfVerified(e.target.checked)}
+              id="luggage-cnt"
+              type="number"
+              min={0}
+              max={8}
+              value={luggageCount}
+              onChange={(e) => setLuggageCount(Number(e.target.value))}
             />
-            Backup platform verified
-          </label>
+          </div>
+          <div className="field">
+            <label htmlFor="walk-speed">Walking Pace</label>
+            <select
+              id="walk-speed"
+              value={walkingSpeed}
+              onChange={(e) => setWalkingSpeed(e.target.value as 'slow' | 'normal' | 'brisk')}
+            >
+              <option value="slow">Slow (+2–4 min overbridge buffer)</option>
+              <option value="normal">Normal</option>
+              <option value="brisk">Brisk (-1–2 min)</option>
+            </select>
+          </div>
         </div>
+
+        <hr className="panel-divider" />
+
+        {/* Step 5: Backup Alternatives */}
+        <div className="step-heading">
+          <span className="step-num">05</span>
+          <h3 className="subsection-title">Backup Alternative Train (Optional)</h3>
+        </div>
+        <div className="field-grid">
+          <div className="field">
+            <label htmlFor="bk-no">Backup Train Number</label>
+            <input id="bk-no" value={backupNo} onChange={(e) => setBackupNo(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="bk-name">Backup Train Name</label>
+            <input id="bk-name" value={backupName} onChange={(e) => setBackupName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="bk-dep">Departure</label>
+            <input
+              id="bk-dep"
+              type="datetime-local"
+              value={backupDep}
+              onChange={(e) => setBackupDep(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="bk-arr">Arrival</label>
+            <input
+              id="bk-arr"
+              type="datetime-local"
+              value={backupArr}
+              onChange={(e) => setBackupArr(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="bk-pf">Platform</label>
+            <input id="bk-pf" value={backupPf} onChange={(e) => setBackupPf(e.target.value)} />
+          </div>
+        </div>
+        <label className="check-option" style={{ marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={backupPfVerified}
+            onChange={(e) => setBackupPfVerified(e.target.checked)}
+          />
+          Backup platform verified
+        </label>
 
         {formErr && (
-          <div className="banner banner-error" role="alert" style={{ marginTop: 14 }}>
+          <div className="notice-strip notice-error" role="alert" style={{ marginTop: 14 }}>
             <span>{formErr}</span>
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 14 }}>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.86rem' }}>
+        <hr className="panel-divider" />
+
+        <div className="header-row" style={{ alignItems: 'center' }}>
+          <label className="check-option">
             <input
               type="checkbox"
               checked={armOnCreate}
               onChange={(e) => setArmOnCreate(e.target.checked)}
             />
-            Immediately arm EventBridge monitoring after saving
+            Start monitoring immediately after saving
           </label>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {armOnCreate ? 'Save & Monitor Connection' : 'Save Journey Draft'}
+          </button>
         </div>
-
-        <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }} disabled={busy}>
-          {armOnCreate ? 'Create & Arm Two-Train Journey' : 'Save Journey Draft'}
-        </button>
       </form>
     </div>
   );

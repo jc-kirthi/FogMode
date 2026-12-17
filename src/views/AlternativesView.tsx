@@ -11,6 +11,10 @@ interface AlternativesViewProps {
   onCandidatesUpdated?: () => Promise<void>;
 }
 
+function formatClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export function AlternativesView({
   lang,
   detail,
@@ -72,12 +76,12 @@ export function AlternativesView({
 
   if (!detail) {
     return (
-      <div className="card">
+      <section className="panel">
         <h2 className="section-title">{copy.alternativesTitle}</h2>
         <p className="muted" style={{ marginTop: 8 }}>
-          Select a journey or start a replay to view ranked connecting train backups.
+          Select a journey or start a replay to view the connecting train departure board.
         </p>
-      </div>
+      </section>
     );
   }
 
@@ -182,107 +186,227 @@ export function AlternativesView({
   const comparedAlts = alternatives.filter((a) => compareIds.includes(a.train_number));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {assessment && assessment.state !== 'CALM' && (
-        <section className={`card hero-card hero-${assessment.state}`}>
-          <div className="section-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <StateBadge state={assessment.state} />
-              <strong>Smart Connection Rescue</strong>
+        <section className={`verdict-band verdict-${assessment.state}`}>
+          <div className="verdict-header">
+            <div>
+              <div className="meta-line" style={{ marginBottom: 4 }}>
+                <StateBadge state={assessment.state} />
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <strong>Connection Rescue Advisory</strong>
+              </div>
+              <p style={{ margin: '6px 0 0' }}>
+                Current connection miss risk is{' '}
+                <strong className="tabular">{Math.round(assessment.p_miss * 100)}%</strong>.{' '}
+                {topRescue
+                  ? `Recommended backup is ${topRescue.train_number} (${topRescue.train_name}) with ${Math.round(
+                      topRescue.catch_probability * 100
+                    )}% catch probability and ~${Math.round(topRescue.wait_minutes)} min wait.`
+                  : 'Add backup departures below so Dhundh can rank feasible connections.'}
+              </p>
             </div>
-            <span className="pill pill-neutral">Advisory Only · No Auto-Booking</span>
+            <span className="quiet-meta">Advisory only · No auto-booking</span>
           </div>
-          <p style={{ margin: '8px 0 0' }}>
-            Current connection miss risk is{' '}
-            <strong className="tabular">{Math.round(assessment.p_miss * 100)}%</strong>.{' '}
-            {topRescue
-              ? `Best backup option is ${topRescue.train_number} (${topRescue.train_name}) with ${Math.round(
-                  topRescue.catch_probability * 100
-                )}% catch probability and ~${Math.round(topRescue.wait_minutes)} min wait.`
-              : 'Add backup candidates below so Dhundh can rank feasible connections.'}
-          </p>
         </section>
       )}
 
-      <div className="card">
-        <div className="section-header">
+      {/* Professional Railway Departure Board */}
+      <section className="panel">
+        <div className="header-row">
           <div>
-            <h2 className="section-title">{copy.alternativesTitle}</h2>
+            <h1 className="editorial-title" style={{ fontSize: '1.35rem' }}>
+              {copy.alternativesTitle} · {detail.journey.junction_station} →{' '}
+              {detail.journey.leg2.destination_station}
+            </h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Ranked by Monte Carlo catch probability, junction wait time, and destination arrival. Unverified platforms are never presented as confirmed.
+              Ranked by Monte Carlo catch probability, junction wait time, and destination arrival. Unverified platform numbers are never shown as confirmed.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {isSimulated && <span className="pill pill-sim">{dataLabel}</span>}
-            {loading && <span className="pill pill-neutral">Refreshing...</span>}
+          <div className="meta-line">
+            {isSimulated && <span className="meta-tag-sim">{dataLabel}</span>}
+            {loading && <span className="quiet-meta">Refreshing board...</span>}
           </div>
         </div>
 
         {alternatives.length === 0 ? (
           <p className="muted" style={{ marginTop: 16 }}>
-            No alternative candidate trains are attached to this journey yet. Add one below.
+            No backup trains are attached to this journey yet. Add one below.
           </p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
-            {alternatives.map((alt) => {
-              const pct = Math.round(alt.catch_probability * 100);
-              const barColor = pct >= 75 ? '#0f766e' : pct >= 45 ? '#b45309' : '#b91c1c';
-              return (
-                <div key={alt.train_number} className="kpi-box">
-                  <div className="section-header">
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span className="pill pill-neutral">Rank #{alt.rank}</span>
-                        <strong style={{ fontSize: '1.05rem' }}>
-                          {alt.train_number} · {alt.train_name}
-                        </strong>
-                        {alt.is_simulated && <span className="pill pill-sim">Simulated</span>}
-                      </div>
-                      <div className="muted" style={{ marginTop: 4 }}>
-                        Expected dep:{' '}
-                        <strong className="tabular">
-                          {new Date(alt.expected_departure).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </strong>{' '}
-                        · Expected arr:{' '}
-                        <strong className="tabular">
-                          {new Date(alt.expected_arrival).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </strong>{' '}
-                        · Wait: <strong className="tabular">{Math.round(alt.wait_minutes)} min</strong>
-                      </div>
-                    </div>
+          <>
+            {/* Desktop Departure Board Table */}
+            <div className="desktop-board-wrap board-table-wrap" style={{ marginTop: 16 }}>
+              <table className="board-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Train</th>
+                    <th>Departure</th>
+                    <th>Arrival</th>
+                    <th>Wait</th>
+                    <th>Catch Prob</th>
+                    <th>Platform</th>
+                    <th>Recommendation Reason</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {alternatives.map((alt) => {
+                    const pct = Math.round(alt.catch_probability * 100);
+                    const barColor =
+                      pct >= 75
+                        ? 'var(--signal-calm)'
+                        : pct >= 45
+                        ? 'var(--signal-watch)'
+                        : 'var(--signal-act)';
+                    const isRecommended = alt.rank === 1;
+                    return (
+                      <tr
+                        key={alt.train_number}
+                        className={isRecommended ? 'board-row-recommended' : ''}
+                      >
+                        <td>
+                          <span className="mono" style={{ fontWeight: 700 }}>
+                            #{alt.rank}
+                          </span>
+                          {isRecommended && (
+                            <div
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                color: 'var(--signal-calm)',
+                              }}
+                            >
+                              RECOMMENDED
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div className="mono" style={{ fontWeight: 700 }}>
+                            {alt.train_number}
+                          </div>
+                          <div style={{ fontWeight: 600 }}>{alt.train_name}</div>
+                        </td>
+                        <td className="mono">{formatClock(alt.expected_departure)}</td>
+                        <td className="mono">{formatClock(alt.expected_arrival)}</td>
+                        <td className="tabular">{Math.round(alt.wait_minutes)}m</td>
+                        <td style={{ minWidth: 110 }}>
+                          <div className="tabular" style={{ fontWeight: 700 }}>
+                            {pct}%
+                          </div>
+                          <div className="bar-track" style={{ marginTop: 4 }}>
+                            <div
+                              className="bar-fill"
+                              style={{ width: `${pct}%`, background: barColor }}
+                            />
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              alt.platform_verified ? 'meta-fresh-Live' : 'meta-fresh-Estimated'
+                            }
+                          >
+                            {alt.platform_verified
+                              ? `Verified · ${alt.platform_display}`
+                              : alt.platform_display}
+                          </span>
+                        </td>
+                        <td style={{ maxWidth: 260 }} className="muted">
+                          {alt.explanation}
+                        </td>
+                        <td>
+                          <div className="action-row" style={{ gap: 8 }}>
+                            <label className="check-option" style={{ fontSize: '0.8rem' }}>
+                              <input
+                                type="checkbox"
+                                checked={compareIds.includes(alt.train_number)}
+                                onChange={() => toggleCompare(alt.train_number)}
+                              />
+                              Compare
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={saving || isOffline}
+                              onClick={() => void handleRemoveCandidate(alt.train_number)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-                    <div style={{ textAlign: 'right', minWidth: 140 }}>
-                      <div className="tabular" style={{ fontWeight: 800, fontSize: '1.15rem' }}>
+            {/* Mobile Departure Cards */}
+            <div className="mobile-board-list" style={{ marginTop: 16 }}>
+              {alternatives.map((alt) => {
+                const pct = Math.round(alt.catch_probability * 100);
+                const barColor =
+                  pct >= 75
+                    ? 'var(--signal-calm)'
+                    : pct >= 45
+                    ? 'var(--signal-watch)'
+                    : 'var(--signal-act)';
+                return (
+                  <div
+                    key={alt.train_number}
+                    className="panel-subtle"
+                    style={
+                      alt.rank === 1
+                        ? {
+                            background: 'var(--signal-calm-bg)',
+                            borderColor: 'var(--signal-calm-border)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="header-row" style={{ alignItems: 'center' }}>
+                      <div>
+                        <span className="quiet-meta mono">
+                          #{alt.rank} {alt.rank === 1 ? '· RECOMMENDED' : ''}
+                        </span>
+                        <div style={{ fontWeight: 700, fontSize: '1rem' }}>
+                          <span className="mono">{alt.train_number}</span> · {alt.train_name}
+                        </div>
+                      </div>
+                      <div className="tabular" style={{ fontWeight: 800, fontSize: '1.1rem' }}>
                         {pct}% catch
                       </div>
-                      <div className="bar-track" style={{ marginTop: 4 }}>
-                        <div
-                          className="bar-fill"
-                          style={{ width: `${pct}%`, background: barColor }}
-                        />
-                      </div>
                     </div>
-                  </div>
 
-                  <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span
-                        className={`pill ${alt.platform_verified ? 'pill-live' : 'pill-estimated'}`}
-                      >
+                    <div className="bar-track" style={{ margin: '8px 0' }}>
+                      <div
+                        className="bar-fill"
+                        style={{ width: `${pct}%`, background: barColor }}
+                      />
+                    </div>
+
+                    <div className="meta-line">
+                      <span>Dep <strong className="mono">{formatClock(alt.expected_departure)}</strong></span>
+                      <span className="meta-sep" aria-hidden="true">·</span>
+                      <span>Arr <strong className="mono">{formatClock(alt.expected_arrival)}</strong></span>
+                      <span className="meta-sep" aria-hidden="true">·</span>
+                      <span>Wait <strong>{Math.round(alt.wait_minutes)}m</strong></span>
+                      <span className="meta-sep" aria-hidden="true">·</span>
+                      <span>
                         {alt.platform_verified
                           ? `Verified · ${alt.platform_display}`
                           : alt.platform_display}
                       </span>
-                      <span className="muted">{alt.explanation}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <label style={{ display: 'flex', gap: 6, fontSize: '0.82rem', cursor: 'pointer' }}>
+
+                    <p className="muted" style={{ margin: '8px 0' }}>
+                      {alt.explanation}
+                    </p>
+
+                    <div className="action-row" style={{ justifyContent: 'space-between' }}>
+                      <label className="check-option">
                         <input
                           type="checkbox"
                           checked={compareIds.includes(alt.train_number)}
@@ -300,18 +424,18 @@ export function AlternativesView({
                       </button>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </>
         )}
-      </div>
+      </section>
 
       {comparedAlts.length >= 2 && (
-        <section className="card">
-          <h3 style={{ margin: 0 }}>Side-by-Side Alternative Comparison</h3>
-          <div style={{ overflowX: 'auto', marginTop: 10 }}>
-            <table className="data-table">
+        <section className="panel">
+          <h2 className="section-title">Side-by-Side Comparison</h2>
+          <div className="board-table-wrap" style={{ marginTop: 12 }}>
+            <table className="board-table">
               <thead>
                 <tr>
                   <th>Metric</th>
@@ -326,7 +450,9 @@ export function AlternativesView({
                 <tr>
                   <td>Rank</td>
                   {comparedAlts.map((a) => (
-                    <td key={a.train_number}>#{a.rank}</td>
+                    <td key={a.train_number} className="mono">
+                      #{a.rank}
+                    </td>
                   ))}
                 </tr>
                 <tr>
@@ -348,22 +474,16 @@ export function AlternativesView({
                 <tr>
                   <td>Expected Departure</td>
                   {comparedAlts.map((a) => (
-                    <td key={a.train_number} className="tabular">
-                      {new Date(a.expected_departure).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                    <td key={a.train_number} className="mono">
+                      {formatClock(a.expected_departure)}
                     </td>
                   ))}
                 </tr>
                 <tr>
                   <td>Expected Arrival</td>
                   {comparedAlts.map((a) => (
-                    <td key={a.train_number} className="tabular">
-                      {new Date(a.expected_arrival).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                    <td key={a.train_number} className="mono">
+                      {formatClock(a.expected_arrival)}
                     </td>
                   ))}
                 </tr>
@@ -381,11 +501,12 @@ export function AlternativesView({
         </section>
       )}
 
-      <form className="card" onSubmit={handleAddCandidate}>
-        <h3 style={{ margin: 0 }}>Add Backup Candidate Train</h3>
+      {/* Add Backup Train Form */}
+      <form className="panel" onSubmit={handleAddCandidate}>
+        <h2 className="section-title">Add Backup Connecting Train</h2>
         <div className="field-grid" style={{ marginTop: 12 }}>
           <div className="field">
-            <label htmlFor="cand-no">Train #</label>
+            <label htmlFor="cand-no">Train Number</label>
             <input
               id="cand-no"
               value={trainNo}
@@ -433,22 +554,22 @@ export function AlternativesView({
             />
           </div>
         </div>
-        <label style={{ display: 'flex', gap: 8, marginTop: 10, fontSize: '0.85rem' }}>
+        <label className="check-option" style={{ marginTop: 10 }}>
           <input
             type="checkbox"
             checked={platformVerified}
             onChange={(e) => setPlatformVerified(e.target.checked)}
           />
-          Platform verified (uncheck if uncertain — Dhundh will hide unverified platform numbers)
+          Platform verified (uncheck if uncertain — Dhundh hides unverified platform numbers)
         </label>
         {formErr && (
-          <div className="banner banner-error" role="alert" style={{ marginTop: 10 }}>
+          <div className="notice-strip notice-error" role="alert" style={{ marginTop: 10 }}>
             <span>{formErr}</span>
           </div>
         )}
         <button
           type="submit"
-          className="btn btn-secondary btn-sm"
+          className="btn btn-primary btn-sm"
           style={{ marginTop: 12 }}
           disabled={saving || isOffline}
         >

@@ -1,7 +1,19 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { HealthResponse, JourneySummaryItem } from '../api/types';
 import { NAV_LABELS, UI_COPY, type Lang, type NavSection } from '../i18n/translations';
 import { formatCacheAge } from '../lib/offlineCache';
+import {
+  IconBell,
+  IconDashboard,
+  IconFog,
+  IconHistory,
+  IconJourney,
+  IconMore,
+  IconProfile,
+  IconRisk,
+  IconSimulator,
+  IconTrains,
+} from './Icons';
 
 interface AppShellProps {
   lang: Lang;
@@ -19,11 +31,26 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-const SECTIONS: NavSection[] = [
+const SECTION_ICON: Record<NavSection, () => ReactNode> = {
+  dashboard: IconDashboard,
+  'my-journey': IconJourney,
+  'connection-risk': IconRisk,
+  alternatives: IconTrains,
+  'what-if': IconSimulator,
+  'fog-intelligence': IconFog,
+  notifications: IconBell,
+  history: IconHistory,
+  profile: IconProfile,
+};
+
+const PRIMARY_MOBILE_SECTIONS: NavSection[] = [
   'dashboard',
-  'my-journey',
   'connection-risk',
   'alternatives',
+  'my-journey',
+];
+
+const SECONDARY_MOBILE_SECTIONS: NavSection[] = [
   'what-if',
   'fog-intelligence',
   'notifications',
@@ -48,58 +75,88 @@ export function AppShell({
 }: AppShellProps) {
   const labels = NAV_LABELS[lang];
   const copy = UI_COPY[lang];
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const navGroups: Array<{ label: string; items: NavSection[] }> = [
+    {
+      label: copy.navGroupTrip,
+      items: ['dashboard', 'my-journey', 'connection-risk', 'alternatives'],
+    },
+    {
+      label: copy.navGroupTools,
+      items: ['what-if', 'fog-intelligence'],
+    },
+    {
+      label: copy.navGroupRecords,
+      items: ['notifications', 'history', 'profile'],
+    },
+  ];
+
+  const isSecondaryActive = SECONDARY_MOBILE_SECTIONS.includes(activeSection);
+
+  function selectAndCloseMore(sec: NavSection) {
+    onSelectSection(sec);
+    setMoreOpen(false);
+  }
 
   return (
-    <div className="app-layout">
-      <aside className="sidebar" aria-label="Primary navigation">
-        <div className="brand-box">
-          <div className="brand-title">{copy.appTitle}</div>
-          <div className="brand-sub">{copy.tagline}</div>
+    <div className="shell-layout">
+      <aside className="rail-nav" aria-label="Primary navigation">
+        <div className="rail-brand">
+          <div className="rail-wordmark">{copy.appTitle}</div>
+          <div className="rail-subtitle">{copy.tagline}</div>
         </div>
 
-        <nav className="nav-list">
-          {SECTIONS.map((sec) => (
-            <button
-              key={sec}
-              type="button"
-              className={`nav-btn ${activeSection === sec ? 'active' : ''}`}
-              onClick={() => onSelectSection(sec)}
-            >
-              <span>{labels[sec]}</span>
-            </button>
+        <nav className="rail-groups">
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              <div className="rail-group-label">{group.label}</div>
+              <div className="rail-list">
+                {group.items.map((sec) => {
+                  const Icon = SECTION_ICON[sec];
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      className={`rail-item ${activeSection === sec ? 'active' : ''}`}
+                      onClick={() => onSelectSection(sec)}
+                    >
+                      <Icon />
+                      <span>{labels[sec]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
         </nav>
 
-        <div style={{ marginTop: 'auto', padding: '10px', fontSize: '0.75rem', color: '#94a3b8' }}>
+        <div className="rail-footer">
           <div>
-            Runtime: <strong style={{ color: '#e2e8f0' }}>{health?.runtime_mode || 'local'}</strong>
+            Runtime: <strong>{health?.runtime_mode || 'local'}</strong>
           </div>
           <div>
-            AWS Live: <strong style={{ color: '#e2e8f0' }}>{health?.aws_live ? 'Yes' : 'No (Local)'}</strong>
+            Feed: <strong>{health?.aws_live ? 'AWS Live' : 'Local Emulator'}</strong>
           </div>
           <div>
-            Schedules: <strong style={{ color: '#e2e8f0' }}>{health?.telemetry.active_schedules ?? 0}</strong>
+            Active monitors: <strong>{health?.telemetry.active_schedules ?? 0}</strong>
           </div>
         </div>
       </aside>
 
       <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-left">
-            <label htmlFor="journey-selector" className="muted" style={{ fontWeight: 600 }}>
+        <header className="utility-topbar">
+          <span className="mobile-brand-inline">Dhundh</span>
+
+          <div className="journey-picker-wrap">
+            <label htmlFor="journey-selector" className="journey-picker-label">
               {copy.activeJourneyLabel}
             </label>
             <select
               id="journey-selector"
+              className="journey-select"
               value={selectedJourneyId || ''}
               onChange={(e) => onSelectJourney(e.target.value)}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 8,
-                border: '1px solid var(--border-strong)',
-                fontWeight: 600,
-                background: '#fff',
-              }}
             >
               {journeys.length === 0 && <option value="">No journeys yet</option>}
               {journeys.map((item) => (
@@ -111,21 +168,26 @@ export function AppShell({
             </select>
           </div>
 
-          <div className="topbar-right">
-            <span className="pill pill-neutral">
-              {health?.aws_live ? 'AWS Live' : 'Local Runtime (AWS Off)'}
+          <div className="topbar-controls">
+            <span className="conn-status-text">
+              {isOffline
+                ? 'Offline (Cached)'
+                : health?.aws_live
+                ? 'Connected · Live AWS'
+                : `Local Runtime · ${health?.telemetry.active_schedules ?? 0} armed`}
             </span>
-            <div role="group" aria-label="Language toggle" style={{ display: 'flex', gap: 4 }}>
+
+            <div className="lang-segmented" role="group" aria-label="Language toggle">
               <button
                 type="button"
-                className={`btn btn-sm ${lang === 'en' ? 'btn-primary' : 'btn-secondary'}`}
+                className={`lang-seg-btn ${lang === 'en' ? 'active' : ''}`}
                 onClick={() => onToggleLang('en')}
               >
                 English
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${lang === 'hi' ? 'btn-primary' : 'btn-secondary'}`}
+                className={`lang-seg-btn ${lang === 'hi' ? 'active' : ''}`}
                 onClick={() => onToggleLang('hi')}
               >
                 हिंदी
@@ -134,9 +196,9 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="page-content">
+        <main className="page-canvas">
           {isOffline && (
-            <div className="banner banner-offline" role="alert">
+            <div className="notice-strip notice-offline" role="alert">
               <span>
                 {copy.offlineBanner}
                 {cachedAt ? ` · ${formatCacheAge(cachedAt)}` : ''}
@@ -145,17 +207,17 @@ export function AppShell({
           )}
 
           {!health?.aws_live && !isOffline && (
-            <div className="banner banner-info">
+            <div className="notice-strip notice-sim">
               <span>{copy.localModeBanner}</span>
-              <span className="muted">
-                Telemetry: {health?.telemetry.status || 'Checking...'} · Active schedules:{' '}
+              <span className="quiet-meta tabular">
+                Telemetry: {health?.telemetry.status || 'Checking...'} · Armed:{' '}
                 {health?.telemetry.active_schedules ?? 0}
               </span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="banner banner-error" role="alert">
+            <div className="notice-strip notice-error" role="alert">
               <span>{errorMsg}</span>
               <button type="button" className="btn btn-sm btn-secondary" onClick={onDismissError}>
                 Dismiss
@@ -166,18 +228,72 @@ export function AppShell({
           {children}
         </main>
 
-        <nav className="mobile-nav" aria-label="Mobile navigation">
-          {SECTIONS.map((sec) => (
-            <button
-              key={sec}
-              type="button"
-              className={`nav-btn ${activeSection === sec ? 'active' : ''}`}
-              onClick={() => onSelectSection(sec)}
-            >
-              {labels[sec]}
-            </button>
-          ))}
+        <nav className="mobile-bottom-bar" aria-label="Mobile navigation">
+          {PRIMARY_MOBILE_SECTIONS.map((sec) => {
+            const Icon = SECTION_ICON[sec];
+            return (
+              <button
+                key={sec}
+                type="button"
+                className={`mobile-tab-btn ${activeSection === sec ? 'active' : ''}`}
+                onClick={() => selectAndCloseMore(sec)}
+              >
+                <Icon />
+                <span>{labels[sec]}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className={`mobile-tab-btn ${isSecondaryActive || moreOpen ? 'active' : ''}`}
+            aria-expanded={moreOpen}
+            aria-haspopup="dialog"
+            onClick={() => setMoreOpen((o) => !o)}
+          >
+            <IconMore />
+            <span>{copy.moreLabel}</span>
+          </button>
         </nav>
+
+        {moreOpen && (
+          <div
+            className="mobile-more-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="More destinations"
+            onClick={() => setMoreOpen(false)}
+          >
+            <div className="mobile-more-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="mobile-more-header">
+                <strong style={{ fontSize: '0.96rem' }}>{copy.appTitle}</strong>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+              {SECONDARY_MOBILE_SECTIONS.map((sec) => {
+                const Icon = SECTION_ICON[sec];
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    className={`mobile-more-item ${activeSection === sec ? 'active' : ''}`}
+                    onClick={() => selectAndCloseMore(sec)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <Icon />
+                      <span>{labels[sec]}</span>
+                    </span>
+                    <span className="quiet-meta" aria-hidden="true">→</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
