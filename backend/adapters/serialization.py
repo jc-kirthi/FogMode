@@ -78,6 +78,7 @@ def journey_from_dict(data: dict[str, Any]) -> Journey:
             luggage_count=int(trav_raw.get("luggage_count", 0)),
             heavy_luggage=bool(trav_raw.get("heavy_luggage", False)),
             wheelchair=bool(trav_raw.get("wheelchair", False)),
+            walking_speed=str(trav_raw.get("walking_speed", "normal")),
             alert_tone=str(trav_raw.get("alert_tone", "standard")),
             language=str(trav_raw.get("language", "en")),
             early_threshold_enabled=bool(trav_raw.get("early_threshold_enabled", True)),

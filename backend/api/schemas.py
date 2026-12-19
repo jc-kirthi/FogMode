@@ -26,6 +26,7 @@ class TravellerProfileIn(BaseModel):
     luggage_count: int = Field(0, ge=0, le=10)
     heavy_luggage: bool = False
     wheelchair: bool = False
+    walking_speed: str = Field("normal", pattern="^(slow|normal|brisk)$")
     alert_tone: str = Field("standard", pattern="^(gentle|standard|early)$")
     language: str = Field("en", pattern="^(en|hi)$")
     early_threshold_enabled: bool = True

@@ -53,6 +53,7 @@ def _to_traveller(inp: TravellerProfileIn) -> TravellerProfile:
         luggage_count=inp.luggage_count,
         heavy_luggage=inp.heavy_luggage,
         wheelchair=inp.wheelchair,
+        walking_speed=inp.walking_speed,
         alert_tone=inp.alert_tone,
         language=inp.language,
         early_threshold_enabled=inp.early_threshold_enabled,

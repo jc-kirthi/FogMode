@@ -119,6 +119,19 @@ def estimate_transfer_time(
             t_max += 12.0
             factors.append("Wheelchair ramp/lift & escort transfer (+6–12 min)")
 
+    if traveller.walking_speed == "slow":
+        d_min, d_mode, d_max = (1.0, 1.5, 2.0) if same_platform else (2.0, 3.0, 4.0)
+        t_min += d_min
+        t_mode += d_mode
+        t_max += d_max
+        factors.append(f"Slow walking pace (+{d_min:.0f}-{d_max:.0f} min)")
+    elif traveller.walking_speed == "brisk":
+        d_min, d_mode, d_max = (0.5, 0.5, 1.0) if same_platform else (1.0, 1.5, 2.0)
+        t_min = max(1.0, t_min - d_min)
+        t_mode = max(t_min + 0.5, t_mode - d_mode)
+        t_max = max(t_mode + 0.5, t_max - d_max)
+        factors.append(f"Brisk walking pace (-{d_min:.0f}-{d_max:.0f} min)")
+
     if extra_transfer_minutes != 0.0:
         t_min = max(1.0, t_min + extra_transfer_minutes)
         t_mode = max(t_min + 0.5, t_mode + extra_transfer_minutes)

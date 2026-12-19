@@ -61,6 +61,7 @@ class TravellerProfile:
     luggage_count: int = 0
     heavy_luggage: bool = False
     wheelchair: bool = False
+    walking_speed: str = "normal"  # "slow" | "normal" | "brisk"
     alert_tone: str = "standard"  # "gentle" | "standard" | "early"
     language: str = "en"  # "en" | "hi"
     early_threshold_enabled: bool = True
