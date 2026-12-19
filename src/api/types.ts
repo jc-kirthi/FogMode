@@ -341,6 +341,12 @@ export interface ProviderRegistryResponse {
   live_feed_connected: boolean;
   active_mode: string;
   labelling_policy: Record<string, string>;
+  provider_health?: Record<string, {
+    available: boolean;
+    status: 'healthy' | 'degraded' | 'unavailable';
+    checked_at: string;
+    detail?: string;
+  }>;
   providers: Array<{
     provider_id: string;
     display_name: string;

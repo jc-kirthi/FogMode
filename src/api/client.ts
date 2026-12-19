@@ -22,6 +22,7 @@ import type {
   StationLayout,
   TravellerProfile,
 } from './types';
+import { getAuthenticatedIdToken } from '../lib/awsAuth';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
 
@@ -34,11 +35,13 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const idToken = await getAuthenticatedIdToken();
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers || {}),
+      ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
     },
   });
   if (!res.ok) {
@@ -48,6 +51,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       if (body?.detail) detail = body.detail;
     } catch {
       // ignore json parse error
+    }
+    if (res.status === 401) {
+      window.dispatchEvent(new Event('railmist-auth-required'));
     }
     throw new ApiError(res.status, detail);
   }

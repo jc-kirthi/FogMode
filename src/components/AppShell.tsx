@@ -34,6 +34,9 @@ interface AppShellProps {
   cachedAt: string | null;
   errorMsg: string | null;
   onDismissError: () => void;
+  initialLoading: boolean;
+  initialLoadFailed: boolean;
+  onRetryInitialLoad: () => void;
   theme: AtmosphereTheme;
   themeSetting: AtmosphereThemeSetting;
   fogIntensity: FogIntensity;
@@ -84,6 +87,9 @@ export function AppShell({
   cachedAt,
   errorMsg,
   onDismissError,
+  initialLoading,
+  initialLoadFailed,
+  onRetryInitialLoad,
   theme,
   themeSetting,
   fogIntensity,
@@ -296,6 +302,18 @@ export function AppShell({
               <span>{errorMsg}</span>
               <button type="button" className="btn btn-sm btn-secondary" onClick={onDismissError}>
                 Dismiss
+              </button>
+            </div>
+          )}
+
+          {initialLoading && (
+            <div className="notice-strip" role="status">Loading RailMist data…</div>
+          )}
+          {initialLoadFailed && !initialLoading && (
+            <div className="notice-strip notice-error" role="alert">
+              <span>RailMist could not load the latest data.</span>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={onRetryInitialLoad}>
+                Retry
               </button>
             </div>
           )}

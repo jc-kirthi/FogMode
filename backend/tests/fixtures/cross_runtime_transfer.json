@@ -1,0 +1,5 @@
+[
+  {"walking_speed": "slow", "platform1": "4", "platform2": "9", "verified": true},
+  {"walking_speed": "normal", "platform1": "4", "platform2": "9", "verified": true},
+  {"walking_speed": "brisk", "platform1": "4", "platform2": "9", "verified": true}
+]

@@ -95,6 +95,7 @@ def journey_from_dict(data: dict[str, Any]) -> Journey:
             if data.get("created_at")
             else None
         ),
+        owner_id=data.get("owner_id"),
     )
 
 

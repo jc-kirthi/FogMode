@@ -81,10 +81,14 @@ class AwsBoto3Runtime:
         self._alert_table = self._ddb.Table(os.getenv("ALERT_STATE_TABLE", "dhundh-alert-state"))
         self._notif_table = self._ddb.Table(os.getenv("NOTIFICATIONS_TABLE", "dhundh-notifications"))
         self._history_table = self._ddb.Table(os.getenv("HISTORY_TABLE", "dhundh-history"))
+        self._assessment_history_table = self._ddb.Table(
+            os.getenv("ASSESSMENT_HISTORY_TABLE", "dhundh-assessment-history")
+        )
 
         self._bus_name = os.getenv("EVENT_BUS_NAME", "dhundh-risk-bus")
         self._sns_topic_arn = os.getenv("SNS_TOPIC_ARN", "")
         self._ingest_lambda_arn = os.getenv("INGEST_LAMBDA_ARN", "")
+        self._scheduled_monitor_lambda_arn = os.getenv("SCHEDULED_MONITOR_LAMBDA_ARN", "")
         self._scheduler_role_arn = os.getenv("SCHEDULER_ROLE_ARN", "")
         self._event_handlers: dict[str, list[Callable[[dict[str, Any]], Any]]] = {}
 
@@ -95,6 +99,8 @@ class AwsBoto3Runtime:
     def save_journey(self, journey: Journey) -> None:
         item = _to_ddb(journey_to_dict(journey))
         item["updated_at"] = datetime.now(timezone.utc).isoformat()
+        if journey.owner_id:
+            item["owner_id"] = journey.owner_id
         self._trips_table.put_item(Item=item)
 
     def reset_journey_runtime_state(self, journey_id: str, corridor_id: str) -> None:
@@ -117,9 +123,30 @@ class AwsBoto3Runtime:
         item = resp.get("Item")
         return journey_from_dict(_from_ddb(item)) if item else None
 
-    def list_journeys(self) -> list[Journey]:
+    def list_journeys(self, owner_id: str | None = None) -> list[Journey]:
+        if owner_id:
+            resp = self._trips_table.query(
+                IndexName="owner-updated-index",
+                KeyConditionExpression="owner_id = :owner_id",
+                ExpressionAttributeValues={":owner_id": owner_id},
+                ScanIndexForward=False,
+            )
+            return [journey_from_dict(_from_ddb(item)) for item in resp.get("Items", [])]
         resp = self._trips_table.scan()
         return [journey_from_dict(_from_ddb(item)) for item in resp.get("Items", [])]
+
+    def delete_journey(self, journey_id: str, owner_id: str | None = None) -> bool:
+        response = self._trips_table.get_item(Key={"journey_id": journey_id})
+        if not response.get("Item"):
+            return False
+        kwargs: dict[str, Any] = {"Key": {"journey_id": journey_id}}
+        if owner_id:
+            kwargs.update({
+                "ConditionExpression": "owner_id = :owner_id",
+                "ExpressionAttributeValues": {":owner_id": owner_id},
+            })
+        self._trips_table.delete_item(**kwargs)
+        return True
 
     def save_latest_assessment(
         self, journey_id: str, assessment_dict: dict[str, Any]
@@ -132,12 +159,31 @@ class AwsBoto3Runtime:
                 ":u": datetime.now(timezone.utc).isoformat(),
             },
         )
+        evaluated_at = str(assessment_dict.get("evaluated_at") or datetime.now(timezone.utc).isoformat())
+        self._assessment_history_table.put_item(
+            Item=_to_ddb({
+                "journey_id": journey_id,
+                "evaluated_at": evaluated_at,
+                "assessment": assessment_dict,
+                "ttl_epoch": int(datetime.now(timezone.utc).timestamp()) + 31 * 24 * 60 * 60,
+            })
+        )
 
     def get_latest_assessment(self, journey_id: str) -> Optional[dict[str, Any]]:
         resp = self._trips_table.get_item(Key={"journey_id": journey_id})
         item = resp.get("Item") or {}
         raw = item.get("latest_assessment")
         return _from_ddb(raw) if raw else None
+
+    def list_assessment_history(self, journey_id: str) -> list[dict[str, Any]]:
+        response = self._assessment_history_table.query(
+            KeyConditionExpression="journey_id = :journey_id",
+            ExpressionAttributeValues={":journey_id": journey_id},
+            ScanIndexForward=False,
+        )
+        items = response.get("Items", [])
+        history = [_from_ddb(item).get("assessment") for item in items]
+        return [assessment for assessment in history if assessment]
 
     def put_observation(
         self,
@@ -312,17 +358,26 @@ class AwsBoto3Runtime:
     ) -> dict[str, Any]:
         name = f"dhundh-monitor-{journey_id}"
         rate_min = max(1, interval_seconds // 60)
-        self._scheduler.create_schedule(
-            Name=name,
-            ScheduleExpression=f"rate({rate_min} minute{'s' if rate_min > 1 else ''})",
-            FlexibleTimeWindow={"Mode": "OFF"},
-            Target={
-                "Arn": self._ingest_lambda_arn,
-                "RoleArn": self._scheduler_role_arn,
-                "Input": json.dumps({"journey_id": journey_id, "source": "eventbridge_schedule"}),
-                "RetryPolicy": {"MaximumRetryAttempts": max_retries},
-            },
-        )
+        target = {
+            "Arn": self._scheduled_monitor_lambda_arn or self._ingest_lambda_arn,
+            "RoleArn": self._scheduler_role_arn,
+            "Input": json.dumps({"journey_id": journey_id, "source": "eventbridge_schedule"}),
+            "RetryPolicy": {"MaximumRetryAttempts": max_retries},
+        }
+        params = {
+            "Name": name,
+            "ScheduleExpression": f"rate({rate_min} minute{'s' if rate_min > 1 else ''})",
+            "FlexibleTimeWindow": {"Mode": "OFF"},
+            "Target": target,
+        }
+        try:
+            self._scheduler.get_schedule(Name=name)
+            self._scheduler.update_schedule(**params)
+        except self._ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code not in {"ResourceNotFoundException"}:
+                raise
+            self._scheduler.create_schedule(**params)
         return {
             "journey_id": journey_id,
             "schedule_name": name,
@@ -335,8 +390,10 @@ class AwsBoto3Runtime:
         try:
             self._scheduler.delete_schedule(Name=f"dhundh-monitor-{journey_id}")
             return True
-        except self._ClientError:
-            return False
+        except self._ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"ResourceNotFoundException"}:
+                return True
+            raise
 
     def get_schedule(self, journey_id: str) -> Optional[dict[str, Any]]:
         try:

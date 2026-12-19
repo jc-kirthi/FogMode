@@ -9,6 +9,12 @@ import {
   saveJourneyOfflineSnapshot,
 } from '../src/lib/offlineCache.ts';
 import { getTimeBasedTheme } from '../src/lib/atmosphere.ts';
+import {
+  canStartRequest,
+  classifyApiFailure,
+  shouldPollArmedJourney,
+  shouldSyncEditFields,
+} from '../src/lib/uiState.ts';
 
 function installMockStorage() {
   const store = new Map();
@@ -79,4 +85,17 @@ test('offlineCache persists and loads journey snapshot with fromOfflineCache fla
   assert.equal(loaded.fromOfflineCache, true);
   assert.equal(loaded.journey.title, 'Cached Winter Trip');
   assert.match(formatCacheAge(sample.cached_at), /Stale/);
+});
+
+test('UX state helpers distinguish polling, duplicate requests and offline failures', () => {
+  assert.equal(shouldPollArmedJourney(true, false), true);
+  assert.equal(shouldPollArmedJourney(false, false), false);
+  assert.equal(shouldPollArmedJourney(true, true), false);
+  assert.equal(canStartRequest(false), true);
+  assert.equal(canStartRequest(true), false);
+  assert.equal(shouldSyncEditFields(false), true);
+  assert.equal(shouldSyncEditFields(true), false);
+  assert.match(classifyApiFailure(null, true), /offline/i);
+  assert.match(classifyApiFailure(404, false), /not found/i);
+  assert.match(classifyApiFailure(503, false), /temporarily unavailable/i);
 });

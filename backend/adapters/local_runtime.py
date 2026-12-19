@@ -112,6 +112,14 @@ class LocalDhundhRuntime:
                     closed_at TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS assessment_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    journey_id TEXT NOT NULL,
+                    evaluated_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_assessment_history_lookup
+                    ON assessment_history(journey_id, evaluated_at DESC);
                 CREATE TABLE IF NOT EXISTS schedules (
                     journey_id TEXT PRIMARY KEY,
                     schedule_name TEXT NOT NULL,
@@ -180,12 +188,42 @@ class LocalDhundhRuntime:
                 return None
             return journey_from_dict(json.loads(row["payload_json"]))
 
-    def list_journeys(self) -> list[Journey]:
+    def list_journeys(self, owner_id: str | None = None) -> list[Journey]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT payload_json FROM trips ORDER BY updated_at DESC"
             ).fetchall()
-            return [journey_from_dict(json.loads(r["payload_json"])) for r in rows]
+            journeys = [journey_from_dict(json.loads(r["payload_json"])) for r in rows]
+            return journeys if owner_id is None else [j for j in journeys if j.owner_id == owner_id]
+
+    def delete_journey(self, journey_id: str, owner_id: str | None = None) -> bool:
+        with self._lock:
+            if owner_id is not None:
+                row = self._conn.execute(
+                    "SELECT payload_json FROM trips WHERE journey_id = ?", (journey_id,)
+                ).fetchone()
+                if not row or journey_from_dict(json.loads(row["payload_json"])).owner_id != owner_id:
+                    return False
+            cursor = self._conn.execute(
+                "DELETE FROM trips WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM observations WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM assessment_history WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM notifications WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM event_bus_log WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.execute(
+                "DELETE FROM schedules WHERE journey_id = ?", (journey_id,)
+            )
+            self._conn.commit()
+            return cursor.rowcount > 0
 
     def save_latest_assessment(
         self, journey_id: str, assessment_dict: dict[str, Any]
@@ -200,6 +238,17 @@ class LocalDhundhRuntime:
                 """,
                 (json.dumps(assessment_dict), now_iso, journey_id),
             )
+            self._conn.execute(
+                """
+                INSERT INTO assessment_history (journey_id, evaluated_at, payload_json)
+                VALUES (?, ?, ?)
+                """,
+                (
+                    journey_id,
+                    str(assessment_dict.get("evaluated_at") or now_iso),
+                    json.dumps(assessment_dict),
+                ),
+            )
             self._conn.commit()
 
     def get_latest_assessment(self, journey_id: str) -> Optional[dict[str, Any]]:
@@ -210,6 +259,18 @@ class LocalDhundhRuntime:
             if not row or not row["assessment_json"]:
                 return None
             return json.loads(row["assessment_json"])
+
+    def list_assessment_history(self, journey_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT payload_json FROM assessment_history
+                WHERE journey_id = ?
+                ORDER BY evaluated_at DESC
+                """,
+                (journey_id,),
+            ).fetchall()
+            return [json.loads(row["payload_json"]) for row in rows]
 
     # ----------------------------------------------------------- Observations (TTL)
     def put_observation(

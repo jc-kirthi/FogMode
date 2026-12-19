@@ -4,6 +4,7 @@ import type { FullReplayResult, HistoryDetailResponse, HistoryEntry } from '../a
 import { StateBadge } from '../components/StateBadge';
 import { RiskTrendChart } from '../components/SvgCharts';
 import { UI_COPY, type Lang } from '../i18n/translations';
+import { AsyncState } from '../components/AsyncState';
 
 export function JourneyHistoryView({
   lang,
@@ -20,16 +21,29 @@ export function JourneyHistoryView({
   const [inspected, setInspected] = useState<HistoryDetailResponse | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [inspectErr, setInspectErr] = useState<string | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOffline) return;
     setLoading(true);
+    setLoadErr(null);
     api
       .getHistory()
       .then((res) => setHistory(res.history))
-      .catch(() => undefined)
+      .catch(() => setLoadErr('Unable to load journey history.'))
       .finally(() => setLoading(false));
   }, [isOffline]);
+
+  const refreshHistory = () => {
+    if (isOffline) return;
+    setLoading(true);
+    setLoadErr(null);
+    api
+      .getHistory()
+      .then((res) => setHistory(res.history))
+      .catch(() => setLoadErr('Unable to load journey history.'))
+      .finally(() => setLoading(false));
+  };
 
   async function handleInspect(journeyId: string) {
     setInspectLoading(true);
@@ -46,6 +60,7 @@ export function JourneyHistoryView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <AsyncState loading={loading} loadingText="Loading journey history…" error={loadErr} onRetry={refreshHistory} offline={isOffline} />
       <section className="panel">
         <div className="header-row">
           <div>

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import json
+import subprocess
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,240 @@ from backend.api.app import create_app
 from backend.core import RiskState
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def test_ingestion_requires_authentication_in_production(tmp_path: Path, monkeypatch) -> None:
+    client = _make_client(tmp_path)
+    monkeypatch.setenv("DHUNDH_BACKEND_MODE", "aws")
+    monkeypatch.delenv("RAILMIST_INGEST_API_KEY", raising=False)
+
+    response = client.post(
+        "/api/ingest/observation",
+        json={
+            "journey_id": "j-auth-test",
+            "evaluated_at": "2026-12-18T21:00:00+05:30",
+        },
+    )
+
+    assert response.status_code == 503
+
+
+def test_ingestion_rejects_wrong_key_in_production(tmp_path: Path, monkeypatch) -> None:
+    client = _make_client(tmp_path)
+    monkeypatch.setenv("DHUNDH_BACKEND_MODE", "aws")
+    monkeypatch.setenv("RAILMIST_INGEST_API_KEY", "expected-secret")
+
+    response = client.post(
+        "/api/ingest/observation",
+        headers={"x-railmist-ingest-key": "wrong-secret"},
+        json={
+            "journey_id": "j-auth-test",
+            "evaluated_at": "2026-12-18T21:00:00+05:30",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_aws_auth_fails_closed_without_cognito_configuration(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DHUNDH_BACKEND_MODE", "aws")
+    monkeypatch.setenv("RAILMIST_AUTH_ENABLED", "true")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    for name in (
+        "TRIPS_TABLE",
+        "OBSERVATIONS_TABLE",
+        "ALERT_STATE_TABLE",
+        "NOTIFICATIONS_TABLE",
+        "HISTORY_TABLE",
+        "ASSESSMENT_HISTORY_TABLE",
+        "EVENT_BUS_NAME",
+    ):
+        monkeypatch.setenv(name, f"testing-{name.lower()}")
+    monkeypatch.delenv("DHUNDH_COGNITO_USER_POOL_ID", raising=False)
+    monkeypatch.delenv("DHUNDH_COGNITO_CLIENT_ID", raising=False)
+    client = _make_client(tmp_path)
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+
+
+def test_user_cannot_access_another_users_journey(tmp_path: Path, monkeypatch) -> None:
+    import backend.api.app as app_module
+    from backend.adapters.local_runtime import LocalDhundhRuntime
+
+    runtime = LocalDhundhRuntime(db_path=tmp_path / "ownership.db")
+    monkeypatch.setattr(app_module, "create_runtime", lambda db_path=None: runtime)
+    monkeypatch.setenv("RAILMIST_AUTH_ENABLED", "true")
+    monkeypatch.setenv("DHUNDH_BACKEND_MODE", "aws")
+    monkeypatch.setattr(
+        app_module,
+        "_verify_cognito_token",
+        lambda request: {"sub": request.headers["authorization"].split()[-1]},
+    )
+
+    client = TestClient(app_module.create_app())
+    payload = _sample_journey_payload("j-owned-01")
+    created = client.post(
+        "/api/journeys",
+        headers={"authorization": "Bearer user-a"},
+        json=payload,
+    )
+    assert created.status_code == 201
+
+    own = client.get(
+        "/api/journeys/j-owned-01",
+        headers={"authorization": "Bearer user-a"},
+    )
+    assert own.status_code == 200
+
+    forbidden = client.get(
+        "/api/journeys/j-owned-01",
+        headers={"authorization": "Bearer user-b"},
+    )
+    assert forbidden.status_code == 403
+
+    listed = client.get(
+        "/api/journeys",
+        headers={"authorization": "Bearer user-b"},
+    ).json()["journeys"]
+    assert listed == []
+
+
+def test_python_contract_endpoints_and_walking_speed(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    create_resp = client.post("/api/journeys", json=_sample_journey_payload("j-contract-01"))
+    assert create_resp.status_code == 201
+
+    update_resp = client.patch(
+        "/api/journeys/j-contract-01",
+        json={"title": "Contract Updated", "boarding_cutoff_minutes": 5},
+    )
+    assert update_resp.status_code == 200
+    assert update_resp.json()["journey"]["title"] == "Contract Updated"
+
+    detail = client.get("/api/journeys/j-contract-01")
+    assert detail.status_code == 200
+    assert "decision_explanation" in detail.json()
+    assert "assessment_history" in detail.json()
+
+    profile = dict(_sample_journey_payload()["traveller"])
+    profile["walking_speed"] = "slow"
+    profile_resp = client.patch("/api/journeys/j-contract-01/profile", json=profile)
+    assert profile_resp.status_code == 200
+    assert profile_resp.json()["journey"]["traveller"]["walking_speed"] == "slow"
+
+    assessments = client.get("/api/journeys/j-contract-01/assessments")
+    assert assessments.status_code == 200
+    assert assessments.json()["journey_id"] == "j-contract-01"
+
+    providers = client.get("/api/providers")
+    assert providers.status_code == 200
+    assert providers.json()["active_mode"] in {"LIVE_FEED", "SIMULATION_AND_MANUAL"}
+
+
+def test_transfer_walking_speed_matches_typescript() -> None:
+    from backend.core.models import (
+        Journey,
+        StationLayout,
+        TrainLeg,
+        TravellerProfile,
+    )
+    from backend.core.transfer import estimate_transfer_time
+
+    base = datetime(2026, 12, 18, 21, 0, tzinfo=IST)
+    journey = Journey(
+        journey_id="j-parity",
+        title="Parity",
+        leg1=TrainLeg(
+            train_number="12301",
+            train_name="Leg One",
+            origin_station="NDLS",
+            destination_station="CNB",
+            scheduled_departure=base - timedelta(hours=4),
+            scheduled_arrival=base,
+            platform="4",
+            platform_verified=True,
+        ),
+        leg2=TrainLeg(
+            train_number="12419",
+            train_name="Leg Two",
+            origin_station="CNB",
+            destination_station="LKO",
+            scheduled_departure=base + timedelta(minutes=25),
+            scheduled_arrival=base + timedelta(hours=3),
+            platform="9",
+            platform_verified=True,
+        ),
+        junction_station="CNB",
+        station_layout=StationLayout.MAJOR_JUNCTION_OVERBRIDGE,
+        boarding_cutoff_minutes=3,
+        traveller=TravellerProfile(walking_speed="slow"),
+        armed=False,
+        status="DRAFT",
+        corridor_id="NDLS-CNB",
+        created_at=base,
+    )
+    python_result = estimate_transfer_time(journey)
+
+    node_script = """
+import { estimateTransferTime } from './server/core/transfer.ts';
+const journey = JSON.parse(process.argv[1]);
+const result = estimateTransferTime(journey);
+process.stdout.write(JSON.stringify(result));
+"""
+    ts_journey = {
+        "journey_id": "j-parity",
+        "title": "Parity",
+        "leg1": {
+            "train_number": "12301",
+            "train_name": "Leg One",
+            "origin_station": "NDLS",
+            "destination_station": "CNB",
+            "scheduled_departure": (base - timedelta(hours=4)).isoformat(),
+            "scheduled_arrival": base.isoformat(),
+            "platform": "4",
+            "platform_verified": True,
+        },
+        "leg2": {
+            "train_number": "12419",
+            "train_name": "Leg Two",
+            "origin_station": "CNB",
+            "destination_station": "LKO",
+            "scheduled_departure": (base + timedelta(minutes=25)).isoformat(),
+            "scheduled_arrival": (base + timedelta(hours=3)).isoformat(),
+            "platform": "9",
+            "platform_verified": True,
+        },
+        "junction_station": "CNB",
+        "station_layout": "major_junction_overbridge",
+        "boarding_cutoff_minutes": 3,
+        "traveller": {"walking_speed": "slow"},
+        "armed": False,
+        "status": "DRAFT",
+        "corridor_id": "NDLS-CNB",
+        "created_at": base.isoformat(),
+    }
+    completed = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", node_script, json.dumps(ts_journey)],
+        cwd=Path(__file__).resolve().parents[2],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    ts_result = json.loads(completed.stdout)
+
+    assert ts_result["min_minutes"] == python_result.min_minutes
+    assert ts_result["mode_minutes"] == python_result.mode_minutes
+    assert ts_result["max_minutes"] == python_result.max_minutes
+
+
+def test_shared_transfer_fixture_covers_all_walking_speeds() -> None:
+    fixture_path = Path(__file__).parent / "fixtures" / "cross_runtime_transfer.json"
+    fixtures = json.loads(fixture_path.read_text())
+    assert {item["walking_speed"] for item in fixtures} == {"slow", "normal", "brisk"}
 
 
 def _make_client(tmp_path: Path) -> TestClient:

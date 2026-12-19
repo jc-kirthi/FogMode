@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import crypto, { timingSafeEqual } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { buildDecisionExplanation } from '../core/explanation.ts';
 import { runWhatIfSimulation } from '../core/riskEngine.ts';
@@ -48,6 +48,25 @@ function toCandidate(raw: Partial<CandidateTrain>): CandidateTrain {
     platform_verified: Boolean(raw.platform_verified ?? false),
     source: raw.source || 'USER_INPUT',
   };
+}
+
+function authorizeIngestion(req: Request, res: Response): boolean {
+  if (process.env.NODE_ENV !== 'production') return true;
+
+  const configuredKey = process.env.RAILMIST_INGEST_API_KEY;
+  if (!configuredKey) {
+    res.status(503).json({ detail: 'Ingestion API key is not configured.' });
+    return false;
+  }
+
+  const suppliedKey = req.header('x-railmist-ingest-key') || '';
+  const configured = Buffer.from(configuredKey);
+  const supplied = Buffer.from(suppliedKey);
+  if (supplied.length !== configured.length || !timingSafeEqual(supplied, configured)) {
+    res.status(401).json({ detail: 'Unauthorized ingestion request.' });
+    return false;
+  }
+  return true;
 }
 
 function validateLegsOrder(leg1: TrainLeg, leg2: TrainLeg): string | null {
@@ -312,11 +331,13 @@ export function registerApiRoutes(app: Express): MemoryDhundhRuntime {
   });
 
   app.post('/api/ingest/observation', (req: Request, res: Response) => {
+    if (!authorizeIngestion(req, res)) return;
     const result = handleIngest(runtime, req.body || {}, true);
     res.json(result);
   });
 
   app.post('/api/journeys/:journeyId/platform-change', (req: Request, res: Response) => {
+    if (!authorizeIngestion(req, res)) return;
     const journeyId = String(req.params.journeyId);
     const journey = runtime.getJourney(journeyId);
     if (!journey) {

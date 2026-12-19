@@ -59,9 +59,12 @@ export function App() {
   const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [themeSetting, setThemeSetting] = useState<AtmosphereThemeSetting>('auto');
   const [fogIntensity, setFogIntensity] = useState<FogIntensity>('moderate');
   const [departurePreview, setDeparturePreview] = useState<string | null>(null);
+  const pollingInFlightRef = useRef(false);
   const activeDeparture =
     departurePreview !== null
       ? departurePreview
@@ -112,8 +115,13 @@ export function App() {
         } else {
           setDetail(null);
         }
+        setInitialLoading(false);
+        setInitialLoadFailed(false);
       } catch {
         setIsOffline(true);
+        setInitialLoading(false);
+        setInitialLoadFailed(true);
+        setErrorMsg('Unable to reach RailMist. Check your connection and cached data.');
         const fallbackId = preferId || selectedIdRef.current || getLastActiveJourneyId();
         if (fallbackId) {
           const cached = loadJourneyOfflineSnapshot(fallbackId);
@@ -138,6 +146,18 @@ export function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, [refreshAll]);
+
+  useEffect(() => {
+    if (!detail?.journey.armed || isOffline) return;
+    const intervalId = window.setInterval(() => {
+      if (pollingInFlightRef.current) return;
+      pollingInFlightRef.current = true;
+      void refreshAll(detail.journey.journey_id).finally(() => {
+        pollingInFlightRef.current = false;
+      });
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, [detail?.journey.armed, detail?.journey.journey_id, isOffline, refreshAll]);
 
   async function handleSelectJourney(id: string) {
     setSelectedId(id);
@@ -373,6 +393,9 @@ export function App() {
         cachedAt={detail?.cached_at || null}
         errorMsg={errorMsg}
         onDismissError={() => setErrorMsg(null)}
+        initialLoading={initialLoading}
+        initialLoadFailed={initialLoadFailed}
+        onRetryInitialLoad={() => void refreshAll(selectedIdRef.current)}
         theme={theme}
         themeSetting={themeSetting}
         fogIntensity={fogIntensity}

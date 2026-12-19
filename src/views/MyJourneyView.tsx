@@ -68,38 +68,38 @@ export function MyJourneyView({
   onDisarm,
 }: MyJourneyViewProps) {
   const copy = UI_COPY[lang];
-  const [title, setTitle] = useState('Winter Fog Connection');
-  const [corridorId, setCorridorId] = useState('NDLS-CNB');
-  const [junction, setJunction] = useState('CNB');
+  const [title, setTitle] = useState('');
+  const [corridorId, setCorridorId] = useState('');
+  const [junction, setJunction] = useState('');
   const [layout, setLayout] = useState<StationLayout>('major_junction_overbridge');
   const [cutoff, setCutoff] = useState(3);
 
-  const [leg1No, setLeg1No] = useState('12301');
-  const [leg1Name, setLeg1Name] = useState('Howrah Rajdhani');
-  const [leg1Orig, setLeg1Orig] = useState('NDLS');
+  const [leg1No, setLeg1No] = useState('');
+  const [leg1Name, setLeg1Name] = useState('');
+  const [leg1Orig, setLeg1Orig] = useState('');
   const [leg1Dep, setLeg1Dep] = useState(() => toLocalDateTimeInput(-180));
   const [leg1Arr, setLeg1Arr] = useState(() => toLocalDateTimeInput(40));
-  const [leg1Pf, setLeg1Pf] = useState('2');
+  const [leg1Pf, setLeg1Pf] = useState('');
   const [leg1PfVerified, setLeg1PfVerified] = useState(true);
 
-  const [leg2No, setLeg2No] = useState('12419');
-  const [leg2Name, setLeg2Name] = useState('Gomti Express');
-  const [leg2Dest, setLeg2Dest] = useState('LKO');
+  const [leg2No, setLeg2No] = useState('');
+  const [leg2Name, setLeg2Name] = useState('');
+  const [leg2Dest, setLeg2Dest] = useState('');
   const [leg2Dep, setLeg2Dep] = useState(() => toLocalDateTimeInput(65));
   const [leg2Arr, setLeg2Arr] = useState(() => toLocalDateTimeInput(165));
-  const [leg2Pf, setLeg2Pf] = useState('4');
+  const [leg2Pf, setLeg2Pf] = useState('');
   const [leg2PfVerified, setLeg2PfVerified] = useState(true);
 
-  const [elderly, setElderly] = useState(true);
-  const [luggageCount, setLuggageCount] = useState(2);
+  const [elderly, setElderly] = useState(false);
+  const [luggageCount, setLuggageCount] = useState(0);
   const [wheelchair, setWheelchair] = useState(false);
   const [walkingSpeed, setWalkingSpeed] = useState<'slow' | 'normal' | 'brisk'>('normal');
 
-  const [backupNo, setBackupNo] = useState('12004');
-  const [backupName, setBackupName] = useState('Lucknow Shatabdi Backup');
+  const [backupNo, setBackupNo] = useState('');
+  const [backupName, setBackupName] = useState('');
   const [backupDep, setBackupDep] = useState(() => toLocalDateTimeInput(110));
   const [backupArr, setBackupArr] = useState(() => toLocalDateTimeInput(205));
-  const [backupPf, setBackupPf] = useState('4');
+  const [backupPf, setBackupPf] = useState('');
   const [backupPfVerified, setBackupPfVerified] = useState(true);
 
   const [disarmOutcome, setDisarmOutcome] = useState('TOOK_BACKUP');
@@ -125,17 +125,22 @@ export function MyJourneyView({
       setEditing(false);
       return;
     }
-    setEditTitle(detail.journey.title);
-    setEditCutoff(detail.journey.boarding_cutoff_minutes);
-    setEditLayout(detail.journey.station_layout);
-    setEditLeg1Arr(isoToLocalInput(detail.journey.leg1.scheduled_arrival));
-    setEditLeg1Pf(detail.journey.leg1.platform || '');
-    setEditLeg1PfVer(detail.journey.leg1.platform_verified);
-    setEditLeg2Dep(isoToLocalInput(detail.journey.leg2.scheduled_departure));
-    setEditLeg2Pf(detail.journey.leg2.platform || '');
-    setEditLeg2PfVer(detail.journey.leg2.platform_verified);
+    if (editing) return;
+    syncEditFields(detail);
+  }, [detail, editing]);
+
+  function syncEditFields(current: JourneyDetailResponse) {
+    setEditTitle(current.journey.title);
+    setEditCutoff(current.journey.boarding_cutoff_minutes);
+    setEditLayout(current.journey.station_layout);
+    setEditLeg1Arr(isoToLocalInput(current.journey.leg1.scheduled_arrival));
+    setEditLeg1Pf(current.journey.leg1.platform || '');
+    setEditLeg1PfVer(current.journey.leg1.platform_verified);
+    setEditLeg2Dep(isoToLocalInput(current.journey.leg2.scheduled_departure));
+    setEditLeg2Pf(current.journey.leg2.platform || '');
+    setEditLeg2PfVer(current.journey.leg2.platform_verified);
     setEditErr(null);
-  }, [detail]);
+  }
 
   useEffect(() => {
     onPreviewDeparture(leg1Dep);
@@ -192,6 +197,10 @@ export function MyJourneyView({
     const d2Arr = new Date(leg2Arr);
     if ([d1Dep, d1Arr, d2Dep, d2Arr].some((d) => Number.isNaN(d.getTime()))) {
       setFormErr('Please enter valid departure and arrival dates/times for both trains.');
+      return;
+    }
+    if (!title.trim() || !leg1No.trim() || !leg1Name.trim() || !leg2No.trim() || !leg2Name.trim() || !corridorId.trim()) {
+      setFormErr('Enter a journey title, corridor, and both train numbers and names.');
       return;
     }
     if (d1Arr <= d1Dep) {
@@ -310,7 +319,10 @@ export function MyJourneyView({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={busy || detail.journey.status === 'COMPLETED'}
-                onClick={() => setEditing(!editing)}
+                onClick={() => {
+                  if (!editing) syncEditFields(detail);
+                  setEditing(!editing);
+                }}
               >
                 {editing ? 'Cancel Edit' : 'Edit Itinerary'}
               </button>

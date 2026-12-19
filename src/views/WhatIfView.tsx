@@ -9,6 +9,7 @@ import type {
 import { StateBadge } from '../components/StateBadge';
 import { WhatIfComparisonChart } from '../components/SvgCharts';
 import { UI_COPY, type Lang } from '../i18n/translations';
+import { AsyncState } from '../components/AsyncState';
 
 interface PinnedScenario {
   id: string;
@@ -80,7 +81,7 @@ export function WhatIfView({
   }
 
   async function handleRun() {
-    if (!detail) return;
+    if (!detail || running || isOffline) return;
     setRunning(true);
     setErr(null);
     try {
@@ -129,6 +130,11 @@ export function WhatIfView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <AsyncState
+        error={err}
+        onRetry={handleRun}
+        offline={isOffline}
+      />
       <section className="panel">
         <div className="header-row">
           <div>

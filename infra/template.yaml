@@ -4,6 +4,22 @@ Description: >
   Dhundh - Fog Mode: Serverless two-train connection guardian using EventBridge,
   AWS Lambda, DynamoDB (Streams + TTL + Conditional Writes), SNS, API Gateway, and CloudWatch.
 
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues:
+      - 7
+      - 14
+      - 30
+      - 90
+
 Globals:
   Function:
     Runtime: python3.13
@@ -21,8 +37,72 @@ Globals:
         HISTORY_TABLE: !Ref HistoryTable
         EVENT_BUS_NAME: !Ref DhundhRiskBus
         SNS_TOPIC_ARN: !Ref DhundhAlertsTopic
+        ASSESSMENT_HISTORY_TABLE: !Ref AssessmentHistoryTable
+        DATA_BUCKET: !Ref RailMistDataBucket
+        RAILMIST_ENVIRONMENT: !Ref EnvironmentName
 
 Resources:
+  RailMistDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "railmist-${EnvironmentName}-${AWS::AccountId}-data"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "railmist-${EnvironmentName}-users"
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  CognitoUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "railmist-${EnvironmentName}-web"
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      AllowedOAuthFlowsUserPoolClient: false
+
+  AssessmentHistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "dhundh-assessment-history-${EnvironmentName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: evaluated_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: evaluated_at
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+
   # ------------------------------------------------------------------ DynamoDB
   TripsTable:
     Type: AWS::DynamoDB::Table
@@ -32,9 +112,22 @@ Resources:
       AttributeDefinitions:
         - AttributeName: journey_id
           AttributeType: S
+        - AttributeName: owner_id
+          AttributeType: S
+        - AttributeName: updated_at
+          AttributeType: S
       KeySchema:
         - AttributeName: journey_id
           KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: owner-updated-index
+          KeySchema:
+            - AttributeName: owner_id
+              KeyType: HASH
+            - AttributeName: updated_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
 
   ObservationsTable:
     Type: AWS::DynamoDB::Table
@@ -120,13 +213,15 @@ Resources:
               Service: scheduler.amazonaws.com
             Action: sts:AssumeRole
       Policies:
-        - PolicyName: InvokeIngestLambda
+        - PolicyName: InvokeRailMistLambdas
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !GetAtt IngestFunction.Arn
+                Resource:
+                  - !GetAtt IngestFunction.Arn
+                  - !GetAtt ScheduledMonitorFunction.Arn
 
   # ------------------------------------------------------------------ Lambdas
   IngestFunction:
@@ -139,6 +234,21 @@ Resources:
             TableName: !Ref TripsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref ObservationsTable
+        - CloudWatchPutMetricPolicy: {}
+
+  ScheduledMonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.scheduled_monitor.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - scheduler:DeleteSchedule
+              Resource: "*"
         - CloudWatchPutMetricPolicy: {}
 
   RiskEngineFunction:
@@ -193,6 +303,15 @@ Resources:
   DhundhHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPool}"
+              audience:
+                - !Ref CognitoUserPoolClient
+            IdentitySource: "$request.header.Authorization"
       CorsConfiguration:
         AllowOrigins:
           - "*"
@@ -213,6 +332,7 @@ Resources:
       Environment:
         Variables:
           INGEST_LAMBDA_ARN: !GetAtt IngestFunction.Arn
+          SCHEDULED_MONITOR_LAMBDA_ARN: !GetAtt ScheduledMonitorFunction.Arn
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
       Policies:
         - DynamoDBCrudPolicy:
@@ -225,6 +345,14 @@ Resources:
             TableName: !Ref NotificationsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref HistoryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AssessmentHistoryTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub "${RailMistDataBucket.Arn}/*"
         - EventBridgePutEventsPolicy:
             EventBusName: !Ref DhundhRiskBus
         - SNSPublishMessagePolicy:
@@ -247,6 +375,8 @@ Resources:
             ApiId: !Ref DhundhHttpApi
             Path: /{proxy+}
             Method: ANY
+            Auth:
+              Authorizer: CognitoAuthorizer
 
   # -------------------------------------------------------- CloudWatch Alarms
   SilentFeedAlarm:
@@ -293,6 +423,38 @@ Resources:
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
 
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Dhundh-Api5xx
+      AlarmDescription: Alerts on repeated API Gateway 5xx responses.
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref DhundhHttpApi
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  DynamoDbTripsThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Dhundh-Trips-Throttles
+      AlarmDescription: Alerts on DynamoDB throttled requests for trips.
+      Namespace: AWS/DynamoDB
+      MetricName: ThrottledRequests
+      Dimensions:
+        - Name: TableName
+          Value: !Ref TripsTable
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
 Outputs:
   ApiUrl:
     Description: API Gateway endpoint URL for Dhundh backend
@@ -303,3 +465,13 @@ Outputs:
   RiskBusName:
     Description: EventBridge Bus name for risk.changed events
     Value: !Ref DhundhRiskBus
+  CognitoUserPoolId:
+    Value: !Ref CognitoUserPool
+  CognitoUserPoolClientId:
+    Value: !Ref CognitoUserPoolClient
+  CognitoIssuer:
+    Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPool}"
+  DataBucketName:
+    Value: !Ref RailMistDataBucket
+  AssessmentHistoryTableName:
+    Value: !Ref AssessmentHistoryTable

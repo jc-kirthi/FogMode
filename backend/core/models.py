@@ -105,6 +105,7 @@ class Journey:
     status: str = "DRAFT"  # "DRAFT" | "ARMED" | "COMPLETED" | "CANCELLED"
     corridor_id: str = "NORTH_FOG_CORRIDOR"
     created_at: Optional[datetime] = None
+    owner_id: Optional[str] = None
 
 
 @dataclass(frozen=True)

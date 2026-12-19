@@ -9,20 +9,26 @@
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/frontendCore.test.mjs"
+    "test": "node --experimental-strip-types --test tests/frontendCore.test.mjs && vitest run",
+    "test:components": "vitest run"
   },
   "dependencies": {
+    "aws-amplify": "^6.22.3",
     "express": "^4.21.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tsx": "^4.19.3"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/express": "^5.0.0",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^29.1.1",
     "typescript": "^5.7.2",
-    "vite": "^6.0.11"
+    "vite": "^6.0.11",
+    "vitest": "^5.1.2"
   }
 }

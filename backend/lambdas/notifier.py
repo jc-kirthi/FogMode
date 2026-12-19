@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -125,21 +126,37 @@ def handle_notifier(
         data_label=str(detail.get("data_label", "Live Feed")),
     )
 
-    sns_result = runtime.publish_sns_alert(
-        journey_id=journey_id,
-        subject=subject,
-        message=body,
-        channels=channels,
-        metadata={
-            "state": new_state.value,
-            "p_miss": p_miss,
+    try:
+        sns_result = runtime.publish_sns_alert(
+            journey_id=journey_id,
+            subject=subject,
+            message=body,
+            channels=channels,
+            metadata={
+                "state": new_state.value,
+                "p_miss": p_miss,
+                "dedup_key": dedup_key,
+                "tone": alert_decision.get("tone"),
+                "is_simulated": bool(detail.get("is_simulated", False)),
+                "data_label": detail.get("data_label"),
+                "evaluated_at": alert_at.isoformat(),
+            },
+        )
+    except Exception as exc:
+        logger.warning("notifier.external_delivery_failed journey_id=%s error=%s", journey_id, type(exc).__name__)
+        sns_result = {
+            "notification_id": f"in-app-{uuid.uuid4().hex[:12]}",
+            "journey_id": journey_id,
+            "delivery_mode": "IN_APP_FALLBACK",
+            "status": "SNS_FAILED",
+            "channels": channels,
+            "subject": subject,
+            "message": body,
             "dedup_key": dedup_key,
-            "tone": alert_decision.get("tone"),
-            "is_simulated": bool(detail.get("is_simulated", False)),
-            "data_label": detail.get("data_label"),
-            "evaluated_at": alert_at.isoformat(),
-        },
-    )
+            "created_at": alert_at.isoformat(),
+        }
+        runtime.record_notification(sns_result)
+        runtime.record_metric("NotificationExternalDeliveryFailures", 1.0, {"JourneyId": journey_id})
     runtime.record_metric(
         "AlertsDispatched", 1.0, {"JourneyId": journey_id, "State": new_state.value}
     )

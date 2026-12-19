@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type CreateJourneyPayload } from '../api/client';
 import type { JourneyDetailResponse, RankedAlternative } from '../api/types';
 import { StateBadge } from '../components/StateBadge';
+import { AsyncState } from '../components/AsyncState';
 import { UI_COPY, type Lang } from '../i18n/translations';
 
 interface AlternativesViewProps {
@@ -32,6 +33,7 @@ export function AlternativesView({
     detail?.latest_assessment?.is_simulated ?? false
   );
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [trainNo, setTrainNo] = useState('');
   const [trainName, setTrainName] = useState('');
@@ -61,6 +63,7 @@ export function AlternativesView({
 
     if (isOffline) return;
     setLoading(true);
+    setLoadError(null);
     api
       .getAlternatives(detail.journey.journey_id)
       .then((res) => {
@@ -68,9 +71,7 @@ export function AlternativesView({
         setDataLabel(res.data_label);
         setIsSimulated(res.is_simulated);
       })
-      .catch(() => {
-        // Fallback to detail snapshot if offline
-      })
+      .catch(() => setLoadError('Unable to refresh alternative journeys. Showing the last available assessment if present.'))
       .finally(() => setLoading(false));
   }, [detail, isOffline]);
 
@@ -84,6 +85,31 @@ export function AlternativesView({
       </section>
     );
   }
+
+  const refreshAlternatives = () => {
+    if (!detail || isOffline) return;
+    setLoading(true);
+    setLoadError(null);
+    api
+      .getAlternatives(detail.journey.journey_id)
+      .then((res) => {
+        setAlternatives(res.alternatives);
+        setDataLabel(res.data_label);
+        setIsSimulated(res.is_simulated);
+      })
+      .catch(() => setLoadError('Unable to refresh alternative journeys.'))
+      .finally(() => setLoading(false));
+  };
+
+  const asyncState = (
+    <AsyncState
+      loading={loading}
+      loadingText="Refreshing alternative journeys…"
+      error={loadError}
+      onRetry={refreshAlternatives}
+      offline={isOffline}
+    />
+  );
 
   async function handleAddCandidate(e: FormEvent) {
     e.preventDefault();
@@ -187,6 +213,7 @@ export function AlternativesView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {asyncState}
       {assessment && assessment.state !== 'CALM' && (
         <section className={`verdict-band verdict-${assessment.state}`}>
           <div className="verdict-header">

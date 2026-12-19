@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Optional, Sequence
 
@@ -20,6 +21,7 @@ from .models import (
     CorridorTrainObservation,
     DataSourceKind,
     FreshnessAssessment,
+    FogSeverity,
     Journey,
     RiskAssessment,
     RiskState,
@@ -68,6 +70,7 @@ def evaluate_connection_risk(
     leg2_platform_override: Optional[str] = None,
     leg2_platform_verified_override: Optional[bool] = None,
     force_platform_alert: bool = False,
+    fog_severity_override: Optional[FogSeverity] = None,
     sample_count: int = MONTE_CARLO_SAMPLES,
     seed: Optional[int] = None,
 ) -> RiskAssessment:
@@ -96,6 +99,21 @@ def evaluate_connection_risk(
         corridor_observations,
         leg1_age_minutes=leg1_freshness.age_minutes,
     )
+    if fog_severity_override is not None:
+        fog_defaults = {
+            FogSeverity.CLEAR: (0.05, 1.0),
+            FogSeverity.MODERATE_FOG: (0.18, 1.12),
+            FogSeverity.DENSE_FOG: (0.35, 1.28),
+            FogSeverity.SEVERE_FOG: (0.55, 1.45),
+        }
+        drift, multiplier = fog_defaults[fog_severity_override]
+        fog = replace(
+            fog,
+            severity=fog_severity_override,
+            drift_per_minute=drift,
+            uncertainty_multiplier=round(multiplier, 3),
+            factors=(*fog.factors, f"What-If fog override: {fog_severity_override.value}"),
+        )
 
     eff_leg1_pf = (
         leg1_platform_override
@@ -326,6 +344,7 @@ def run_what_if_simulation(
     leg1_platform_verified_override: Optional[bool] = None,
     leg2_platform_override: Optional[str] = None,
     leg2_platform_verified_override: Optional[bool] = None,
+    fog_severity_override: Optional[FogSeverity] = None,
     sample_count: int = MONTE_CARLO_SAMPLES,
 ) -> RiskAssessment:
     """Run a non-mutating What-If simulation through the exact same risk engine."""
@@ -369,6 +388,7 @@ def run_what_if_simulation(
         leg1_platform_verified_override=leg1_platform_verified_override,
         leg2_platform_override=leg2_platform_override,
         leg2_platform_verified_override=leg2_platform_verified_override,
+        fog_severity_override=fog_severity_override,
         sample_count=sample_count,
     )
 

@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import { StateBadge } from '../components/StateBadge';
 import { UI_COPY, type Lang } from '../i18n/translations';
+import { AsyncState } from '../components/AsyncState';
 
 const READ_IDS_KEY = 'dhundh_read_notification_ids_v1';
 
@@ -49,11 +50,13 @@ export function NotificationsView({
   const [stateFilter, setStateFilter] = useState<'ALL' | RiskState>('ALL');
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadIds());
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!detail) return;
     setNotifications(detail.notifications || []);
     if (isOffline) return;
+    setLoadError(null);
     Promise.all([
       api.getNotifications(detail.journey.journey_id),
       api.getTelemetryAlarms(),
@@ -64,8 +67,24 @@ export function NotificationsView({
         setAlertState(res.alert_state);
         setAlarms(alarmRes);
       })
-      .catch(() => undefined);
+      .catch(() => setLoadError('Unable to load alerts and telemetry.'));
   }, [detail, isOffline]);
+
+  const refreshNotifications = () => {
+    if (!detail || isOffline) return;
+    setLoadError(null);
+    Promise.all([
+      api.getNotifications(detail.journey.journey_id),
+      api.getTelemetryAlarms(),
+    ])
+      .then(([res, alarmRes]) => {
+        setNotifications(res.notifications);
+        setEvents(res.event_bus_log);
+        setAlertState(res.alert_state);
+        setAlarms(alarmRes);
+      })
+      .catch(() => setLoadError('Unable to load alerts and telemetry.'));
+  };
 
   if (!detail) {
     return (
@@ -125,6 +144,7 @@ export function NotificationsView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <AsyncState error={loadError} onRetry={refreshNotifications} offline={isOffline} />
       <section className="panel">
         <div className="header-row">
           <div>

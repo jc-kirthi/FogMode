@@ -5,6 +5,7 @@ import { FreshnessPill } from '../components/FreshnessPill';
 import { StateBadge } from '../components/StateBadge';
 import { UncertaintyCurveChart } from '../components/SvgCharts';
 import { UI_COPY, type Lang } from '../i18n/translations';
+import { AsyncState } from '../components/AsyncState';
 
 interface FogIntelligenceViewProps {
   lang: Lang;
@@ -22,6 +23,7 @@ export function FogIntelligenceView({
   const copy = UI_COPY[lang];
   const [fogData, setFogData] = useState<FogIntelligenceResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [pfLeg, setPfLeg] = useState<'leg1' | 'leg2'>('leg2');
   const [newPf, setNewPf] = useState('9');
@@ -32,12 +34,24 @@ export function FogIntelligenceView({
   useEffect(() => {
     if (!detail || isOffline) return;
     setLoading(true);
+    setLoadError(null);
     api
       .getFogIntelligence(detail.journey.journey_id)
       .then((res) => setFogData(res))
-      .catch(() => undefined)
+      .catch(() => setLoadError('Unable to load fog intelligence.'))
       .finally(() => setLoading(false));
   }, [detail, isOffline]);
+
+  const refreshFog = () => {
+    if (!detail || isOffline) return;
+    setLoading(true);
+    setLoadError(null);
+    api
+      .getFogIntelligence(detail.journey.journey_id)
+      .then((res) => setFogData(res))
+      .catch(() => setLoadError('Unable to load fog intelligence.'))
+      .finally(() => setLoading(false));
+  };
 
   if (!detail) {
     return (
@@ -82,6 +96,13 @@ export function FogIntelligenceView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <AsyncState
+        loading={loading}
+        loadingText="Loading fog intelligence…"
+        error={loadError}
+        onRetry={refreshFog}
+        offline={isOffline}
+      />
       <section className="panel">
         <div className="header-row">
           <div>

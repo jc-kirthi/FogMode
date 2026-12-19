@@ -7,7 +7,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from backend.core import DataSourceKind, StationLayout
+from backend.core import DataSourceKind, FogSeverity, StationLayout
 
 
 class TrainLegIn(BaseModel):
@@ -63,6 +63,16 @@ class CreateJourneyRequest(BaseModel):
     candidates: list[CandidateTrainIn] = Field(default_factory=list)
 
 
+class UpdateJourneyRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=120)
+    leg1: Optional[TrainLegIn] = None
+    leg2: Optional[TrainLegIn] = None
+    junction_station: Optional[str] = Field(None, min_length=2, max_length=16)
+    station_layout: Optional[StationLayout] = None
+    boarding_cutoff_minutes: Optional[int] = Field(None, ge=1, le=30)
+    corridor_id: Optional[str] = Field(None, min_length=2, max_length=40)
+
+
 class TrainObservationIn(BaseModel):
     train_number: str
     observed_at: datetime
@@ -109,6 +119,7 @@ class WhatIfRequest(BaseModel):
     leg1_platform_verified_override: Optional[bool] = None
     leg2_platform_override: Optional[str] = None
     leg2_platform_verified_override: Optional[bool] = None
+    fog_severity_override: Optional[FogSeverity] = None
     evaluated_at: Optional[datetime] = None
 
 
@@ -117,6 +128,12 @@ class DisarmJourneyRequest(BaseModel):
     caught_original_leg2: Optional[bool] = None
     took_backup_train: Optional[str] = None
     notes: str = ""
+
+
+class HistoricalDatasetUploadRequest(BaseModel):
+    key: str = Field(..., min_length=1, max_length=512)
+    content_base64: str = Field(..., min_length=1)
+    metadata: dict[str, str] = Field(default_factory=dict)
 
 
 class ReplayStepRequest(BaseModel):

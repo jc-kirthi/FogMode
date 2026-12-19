@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
 import { App } from './App';
+import { CognitoAuthGate } from './components/CognitoAuthGate';
+import { configureCognito, getCognitoPublicConfig } from './lib/awsAuth';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
@@ -9,8 +11,17 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
+const cognitoConfig = getCognitoPublicConfig();
+if (cognitoConfig) configureCognito(cognitoConfig);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {cognitoConfig ? (
+      <CognitoAuthGate>
+        <App />
+      </CognitoAuthGate>
+    ) : (
+      <App />
+    )}
   </StrictMode>
 );
