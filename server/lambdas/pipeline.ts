@@ -26,7 +26,7 @@ function formatAlertCopy(params: {
   const simTag = isSimulated ? `[${dataLabel}] ` : '';
 
   if (language === 'hi') {
-    const subject = `${simTag}Dhundh ${state}: ${journeyTitle}`;
+    const subject = `${simTag}RailMist ${state}: ${journeyTitle}`;
     const lines = [
       `${simTag}यात्रा '${journeyTitle}' — स्थिति: ${state} (छूटने की संभावना ${pct}%)`,
       `कारण: ${reason}`,
@@ -39,7 +39,7 @@ function formatAlertCopy(params: {
     return { subject, body: lines.join('\n') };
   }
 
-  const subject = `${simTag}Dhundh ${state}: ${journeyTitle} (${pct}% miss risk)`;
+  const subject = `${simTag}RailMist ${state}: ${journeyTitle} (${pct}% miss risk)`;
   const lines = [`${simTag}Journey '${journeyTitle}' — ${state} (${pct}% miss risk)`, `Why: ${reason}`];
   if (topAlt) {
     lines.push(

@@ -2,10 +2,16 @@ import { useState, type ReactNode } from 'react';
 import type { HealthResponse, JourneySummaryItem } from '../api/types';
 import { NAV_LABELS, UI_COPY, type Lang, type NavSection } from '../i18n/translations';
 import { formatCacheAge } from '../lib/offlineCache';
+import type {
+  AtmosphereTheme,
+  AtmosphereThemeSetting,
+  FogIntensity,
+} from '../lib/atmosphere';
 import {
   IconBell,
   IconDashboard,
   IconFog,
+  IconHome,
   IconHistory,
   IconJourney,
   IconMore,
@@ -28,10 +34,16 @@ interface AppShellProps {
   cachedAt: string | null;
   errorMsg: string | null;
   onDismissError: () => void;
+  theme: AtmosphereTheme;
+  themeSetting: AtmosphereThemeSetting;
+  fogIntensity: FogIntensity;
+  onThemeSettingChange: (setting: AtmosphereThemeSetting) => void;
+  onFogIntensityChange: (intensity: FogIntensity) => void;
   children: ReactNode;
 }
 
 const SECTION_ICON: Record<NavSection, () => ReactNode> = {
+  home: IconHome,
   dashboard: IconDashboard,
   'my-journey': IconJourney,
   'connection-risk': IconRisk,
@@ -44,13 +56,14 @@ const SECTION_ICON: Record<NavSection, () => ReactNode> = {
 };
 
 const PRIMARY_MOBILE_SECTIONS: NavSection[] = [
+  'home',
   'dashboard',
-  'connection-risk',
-  'alternatives',
   'my-journey',
+  'connection-risk',
 ];
 
 const SECONDARY_MOBILE_SECTIONS: NavSection[] = [
+  'alternatives',
   'what-if',
   'fog-intelligence',
   'notifications',
@@ -71,16 +84,27 @@ export function AppShell({
   cachedAt,
   errorMsg,
   onDismissError,
+  theme,
+  themeSetting,
+  fogIntensity,
+  onThemeSettingChange,
+  onFogIntensityChange,
   children,
 }: AppShellProps) {
   const labels = NAV_LABELS[lang];
   const copy = UI_COPY[lang];
   const [moreOpen, setMoreOpen] = useState(false);
+  const themeLabels: Record<AtmosphereTheme, string> = {
+    morning: copy.atmosphereMorning,
+    afternoon: copy.atmosphereAfternoon,
+    evening: copy.atmosphereEvening,
+    night: copy.atmosphereNight,
+  };
 
   const navGroups: Array<{ label: string; items: NavSection[] }> = [
     {
       label: copy.navGroupTrip,
-      items: ['dashboard', 'my-journey', 'connection-risk', 'alternatives'],
+      items: ['home', 'dashboard', 'my-journey', 'connection-risk', 'alternatives'],
     },
     {
       label: copy.navGroupTools,
@@ -100,10 +124,13 @@ export function AppShell({
   }
 
   return (
-    <div className="shell-layout">
+    <div className={`shell-layout ${activeSection === 'home' ? 'home-mode' : ''}`}>
       <aside className="rail-nav" aria-label="Primary navigation">
         <div className="rail-brand">
-          <div className="rail-wordmark">{copy.appTitle}</div>
+          <div className="rail-wordmark">
+            <span className="brand-mark" aria-hidden="true">R</span>
+            <span>{copy.appTitle}</span>
+          </div>
           <div className="rail-subtitle">{copy.tagline}</div>
         </div>
 
@@ -146,7 +173,7 @@ export function AppShell({
 
       <div className="main-column">
         <header className="utility-topbar">
-          <span className="mobile-brand-inline">Dhundh</span>
+          <span className="mobile-brand-inline">RailMist</span>
 
           <div className="journey-picker-wrap">
             <label htmlFor="journey-selector" className="journey-picker-label">
@@ -193,6 +220,54 @@ export function AppShell({
                 हिंदी
               </button>
             </div>
+            <details className="atmosphere-controls">
+              <summary>
+                <span className="atmosphere-status-dot" aria-hidden="true" />
+                <span>{copy.atmospherePreviewLabel}</span>
+                <strong>{themeLabels[theme]}</strong>
+              </summary>
+              <div className="atmosphere-popover">
+                <label htmlFor="atmosphere-theme">{copy.atmosphereLabel}</label>
+                <select
+                  id="atmosphere-theme"
+                  value={themeSetting}
+                  onChange={(event) =>
+                    onThemeSettingChange(event.target.value as AtmosphereThemeSetting)
+                  }
+                >
+                  <option value="auto">{copy.atmosphereAuto}</option>
+                  <option value="morning">{copy.atmosphereMorning}</option>
+                  <option value="afternoon">{copy.atmosphereAfternoon}</option>
+                  <option value="evening">{copy.atmosphereEvening}</option>
+                  <option value="night">{copy.atmosphereNight}</option>
+                </select>
+                <span className="atmosphere-control-label">{copy.fogIntensityLabel}</span>
+                <div className="fog-intensity-options" role="group" aria-label={copy.fogIntensityLabel}>
+                  {(['light', 'moderate', 'dense'] as const).map((intensity) => (
+                    <button
+                      key={intensity}
+                      type="button"
+                      className={fogIntensity === intensity ? 'active' : ''}
+                      aria-pressed={fogIntensity === intensity}
+                      onClick={() => onFogIntensityChange(intensity)}
+                    >
+                      {copy[`fog${intensity[0].toUpperCase()}${intensity.slice(1)}`]}
+                    </button>
+                  ))}
+                </div>
+                <p>{copy.visualOnly}</p>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => {
+                    onThemeSettingChange('auto');
+                    onFogIntensityChange('moderate');
+                  }}
+                >
+                  {copy.resetVisualPreview}
+                </button>
+              </div>
+            </details>
           </div>
         </header>
 

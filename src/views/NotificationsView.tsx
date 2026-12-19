@@ -99,7 +99,7 @@ export function NotificationsView({
 
   async function triggerLocalDemoAlert() {
     const latestNotif = notifications[0];
-    const title = latestNotif?.subject || `Dhundh Local Preview: ${detail?.journey.title}`;
+    const title = latestNotif?.subject || `RailMist Local Preview: ${detail?.journey.title}`;
     const body =
       latestNotif?.message ||
       `Current signal: ${detail?.latest_assessment?.state || 'UNKNOWN'} (${Math.round(

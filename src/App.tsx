@@ -12,7 +12,13 @@ import type {
   TravellerProfile,
 } from './api/types';
 import { AppShell } from './components/AppShell';
+import { AtmosphereEngine } from './components/AtmosphereEngine';
 import type { Lang, NavSection } from './i18n/translations';
+import {
+  getTimeBasedTheme,
+  type AtmosphereThemeSetting,
+  type FogIntensity,
+} from './lib/atmosphere';
 import {
   getLastActiveJourneyId,
   loadJourneyOfflineSnapshot,
@@ -24,6 +30,7 @@ import { AlternativesView } from './views/AlternativesView';
 import { ConnectionRiskView } from './views/ConnectionRiskView';
 import { DashboardView } from './views/DashboardView';
 import { FogIntelligenceView } from './views/FogIntelligenceView';
+import { HomeView } from './views/HomeView';
 import { JourneyHistoryView } from './views/JourneyHistoryView';
 import { MyJourneyView } from './views/MyJourneyView';
 import { NotificationsView } from './views/NotificationsView';
@@ -32,7 +39,7 @@ import { WhatIfView } from './views/WhatIfView';
 
 export function App() {
   const [lang, setLang] = useState<Lang>('en');
-  const [section, setSection] = useState<NavSection>('dashboard');
+  const [section, setSection] = useState<NavSection>('home');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [journeys, setJourneys] = useState<JourneySummaryItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(() => getLastActiveJourneyId());
@@ -52,6 +59,15 @@ export function App() {
   const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [themeSetting, setThemeSetting] = useState<AtmosphereThemeSetting>('auto');
+  const [fogIntensity, setFogIntensity] = useState<FogIntensity>('moderate');
+  const [departurePreview, setDeparturePreview] = useState<string | null>(null);
+  const activeDeparture =
+    departurePreview !== null
+      ? departurePreview
+      : detail?.journey.leg1.scheduled_departure || null;
+  const theme =
+    themeSetting === 'auto' ? getTimeBasedTheme(activeDeparture) : themeSetting;
   const selectedIdRef = useRef<string | null>(selectedId);
   selectedIdRef.current = selectedId;
 
@@ -125,8 +141,13 @@ export function App() {
 
   async function handleSelectJourney(id: string) {
     setSelectedId(id);
+    setDeparturePreview(null);
     await loadJourneyDetail(id);
   }
+
+  const handleDeparturePreview = useCallback((departure: string) => {
+    setDeparturePreview(departure);
+  }, []);
 
   async function handleCreateJourney(payload: CreateJourneyPayload, armNow = true) {
     setBusy(true);
@@ -337,20 +358,35 @@ export function App() {
   }
 
   return (
-    <AppShell
-      lang={lang}
-      onToggleLang={handleToggleLang}
-      activeSection={section}
-      onSelectSection={setSection}
-      journeys={journeys}
-      selectedJourneyId={selectedId}
-      onSelectJourney={handleSelectJourney}
-      health={health}
-      isOffline={isOffline}
-      cachedAt={detail?.cached_at || null}
-      errorMsg={errorMsg}
-      onDismissError={() => setErrorMsg(null)}
-    >
+    <>
+      <AtmosphereEngine theme={theme} intensity={fogIntensity} />
+      <AppShell
+        lang={lang}
+        onToggleLang={handleToggleLang}
+        activeSection={section}
+        onSelectSection={setSection}
+        journeys={journeys}
+        selectedJourneyId={selectedId}
+        onSelectJourney={handleSelectJourney}
+        health={health}
+        isOffline={isOffline}
+        cachedAt={detail?.cached_at || null}
+        errorMsg={errorMsg}
+        onDismissError={() => setErrorMsg(null)}
+        theme={theme}
+        themeSetting={themeSetting}
+        fogIntensity={fogIntensity}
+        onThemeSettingChange={setThemeSetting}
+        onFogIntensityChange={setFogIntensity}
+      >
+      {section === 'home' && (
+        <HomeView
+          lang={lang}
+          theme={theme}
+          intensity={fogIntensity}
+          onNavigate={setSection}
+        />
+      )}
       {section === 'dashboard' && (
         <DashboardView
           lang={lang}
@@ -374,6 +410,7 @@ export function App() {
           detail={detail}
           busy={busy}
           onSelectJourney={handleSelectJourney}
+          onPreviewDeparture={handleDeparturePreview}
           onCreateJourney={handleCreateJourney}
           onUpdateJourney={handleUpdateJourney}
           onArm={handleArm}
@@ -416,6 +453,7 @@ export function App() {
           onSaveProfile={handleSaveProfile}
         />
       )}
-    </AppShell>
+      </AppShell>
+    </>
   );
 }

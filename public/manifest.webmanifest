@@ -1,11 +1,11 @@
 {
-  "name": "Dhundh — Fog Mode",
-  "short_name": "Dhundh",
-  "description": "Don't track the train. Protect the connection.",
+  "name": "RailMist",
+  "short_name": "RailMist",
+  "description": "Protect your connection. Travel with confidence.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#EEF2F6",
-  "theme_color": "#0F172A",
+  "background_color": "#edf2f3",
+  "theme_color": "#102331",
   "icons": [
     {
       "src": "/icon.svg",

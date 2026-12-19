@@ -92,7 +92,7 @@ export function PassengerProfileView({
         {copy.profileTitle}
       </h1>
       <p className="muted" style={{ marginTop: 4 }}>
-        Adjusts junction transfer walk duration and how early Dhundh escalates connection alerts.
+        Adjusts junction transfer walk duration and how early RailMist escalates connection alerts.
       </p>
 
       <hr className="panel-divider" />

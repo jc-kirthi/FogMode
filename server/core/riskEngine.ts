@@ -166,7 +166,7 @@ function buildWhyFactors(params: {
       );
     } else {
       factors.push(
-        'Data is stale — Dhundh refuses to call this connection safe; backup pre-loaded'
+        'Data is stale — RailMist refuses to call this connection safe; backup pre-loaded'
       );
     }
   }

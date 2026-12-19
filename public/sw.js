@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dhundh-fog-shell-v1';
+const CACHE_NAME = 'railmist-shell-v2';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
