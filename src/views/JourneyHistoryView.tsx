@@ -204,7 +204,7 @@ export function JourneyHistoryView({
           </div>
           <div className="stat-strip" style={{ marginTop: 12 }}>
             <div className="stat-cell">
-              <div className="stat-label">Dhundh Alerts Sent</div>
+              <div className="stat-label">RailMist Alerts Sent</div>
               <div className="stat-value tabular">
                 {fullBenchmark.benchmark_comparison.dhundh_notifications_sent}
               </div>

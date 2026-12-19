@@ -32,7 +32,7 @@ async function startServer() {
   }
 
   app.listen(port, host, () => {
-    console.log(`Dhundh Fog Mode server listening on http://${host}:${port}`);
+    console.log(`RailMist server listening on http://${host}:${port}`);
   });
 }
 

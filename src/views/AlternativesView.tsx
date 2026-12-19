@@ -203,7 +203,7 @@ export function AlternativesView({
                   ? `Recommended backup is ${topRescue.train_number} (${topRescue.train_name}) with ${Math.round(
                       topRescue.catch_probability * 100
                     )}% catch probability and ~${Math.round(topRescue.wait_minutes)} min wait.`
-                  : 'Add backup departures below so Dhundh can rank feasible connections.'}
+                  : 'Add backup departures below so RailMist can rank feasible connections.'}
               </p>
             </div>
             <span className="quiet-meta">Advisory only · No auto-booking</span>
@@ -560,7 +560,7 @@ export function AlternativesView({
             checked={platformVerified}
             onChange={(e) => setPlatformVerified(e.target.checked)}
           />
-          Platform verified (uncheck if uncertain — Dhundh hides unverified platform numbers)
+          Platform verified (uncheck if uncertain — RailMist hides unverified platform numbers)
         </label>
         {formErr && (
           <div className="notice-strip notice-error" role="alert" style={{ marginTop: 10 }}>

@@ -387,7 +387,7 @@ export function DashboardView({
 
               {detail.notifications.length === 0 ? (
                 <p className="muted" style={{ marginTop: 14 }}>
-                  No alerts dispatched yet. Dhundh suppresses alert noise until connection risk crosses decision thresholds.
+                  No alerts dispatched yet. RailMist suppresses alert noise until connection risk crosses decision thresholds.
                 </p>
               ) : (
                 <div className="inbox-list" style={{ marginTop: 14 }}>

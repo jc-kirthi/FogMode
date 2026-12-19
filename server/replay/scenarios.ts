@@ -167,7 +167,7 @@ export function buildAnanyaScenario(journeyId = 'replay-ananya-fog-01'): ReplayS
       clock_label: '21:20',
       evaluated_at: t2120,
       description:
-        'Train feed goes silent for 14 min (last update 21:06). Uncertainty widens; Dhundh reports UNKNOWN rather than safe.',
+        'Train feed goes silent for 14 min (last update 21:06). Uncertainty widens; RailMist reports UNKNOWN rather than safe.',
       ingest_payload: {
         journey_id: journeyId,
         evaluated_at: t2120,

@@ -14,6 +14,7 @@ interface MyJourneyViewProps {
   detail: JourneyDetailResponse | null;
   busy: boolean;
   onSelectJourney: (journeyId: string) => void;
+  onPreviewDeparture: (departure: string) => void;
   onCreateJourney: (payload: CreateJourneyPayload, armNow?: boolean) => Promise<void>;
   onUpdateJourney: (
     journeyId: string,
@@ -60,6 +61,7 @@ export function MyJourneyView({
   detail,
   busy,
   onSelectJourney,
+  onPreviewDeparture,
   onCreateJourney,
   onUpdateJourney,
   onArm,
@@ -134,6 +136,10 @@ export function MyJourneyView({
     setEditLeg2PfVer(detail.journey.leg2.platform_verified);
     setEditErr(null);
   }, [detail]);
+
+  useEffect(() => {
+    onPreviewDeparture(leg1Dep);
+  }, [leg1Dep, onPreviewDeparture]);
 
   const previewArr1 = new Date(leg1Arr);
   const previewDep2 = new Date(leg2Dep);
@@ -550,6 +556,7 @@ export function MyJourneyView({
         <p className="muted" style={{ marginTop: 4 }}>
           Follow the five steps below to configure your trains, junction transfer requirements, and backup service.
         </p>
+        <p className="planner-data-note">{copy.plannerDataNote}</p>
 
         {/* Visual Route Preview before saving */}
         <div className="journey-preview-band" style={{ marginTop: 14 }}>
@@ -633,7 +640,10 @@ export function MyJourneyView({
               id="l1-dep"
               type="datetime-local"
               value={leg1Dep}
-              onChange={(e) => setLeg1Dep(e.target.value)}
+              onChange={(e) => {
+                setLeg1Dep(e.target.value);
+                onPreviewDeparture(e.target.value);
+              }}
               required
             />
           </div>
@@ -872,7 +882,7 @@ export function MyJourneyView({
             Start monitoring immediately after saving
           </label>
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {armOnCreate ? 'Save & Monitor Connection' : 'Save Journey Draft'}
+            {armOnCreate ? copy.protectConnection : 'Save Journey Draft'}
           </button>
         </div>
       </form>

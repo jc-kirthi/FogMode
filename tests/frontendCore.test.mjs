@@ -8,6 +8,7 @@ import {
   loadJourneyOfflineSnapshot,
   saveJourneyOfflineSnapshot,
 } from '../src/lib/offlineCache.ts';
+import { getTimeBasedTheme } from '../src/lib/atmosphere.ts';
 
 function installMockStorage() {
   const store = new Map();
@@ -27,15 +28,32 @@ function installMockStorage() {
   };
 }
 
-test('translations cover all 9 navigation sections in both English and Hindi', () => {
+test('translations cover all 10 navigation sections in both English and Hindi', () => {
   const enKeys = Object.keys(NAV_LABELS.en);
   const hiKeys = Object.keys(NAV_LABELS.hi);
-  assert.equal(enKeys.length, 9);
+  assert.equal(enKeys.length, 10);
   assert.deepEqual(enKeys, hiKeys);
 
   for (const key of Object.keys(UI_COPY.en)) {
     assert.ok(UI_COPY.hi[key], `Missing Hindi translation for key: ${key}`);
   }
+});
+
+test('departure time maps to the correct atmosphere and invalid times use local time', () => {
+  const departureAt = (hour, minute = 0) =>
+    new Date(2026, 0, 1, hour, minute).toISOString();
+
+  assert.equal(getTimeBasedTheme(departureAt(6, 15)), 'morning');
+  assert.equal(getTimeBasedTheme(departureAt(14)), 'afternoon');
+  assert.equal(getTimeBasedTheme(departureAt(17, 45)), 'evening');
+  assert.equal(getTimeBasedTheme(departureAt(22, 30)), 'night');
+  assert.equal(getTimeBasedTheme(departureAt(4, 59)), 'night');
+  assert.equal(getTimeBasedTheme(departureAt(5)), 'morning');
+  assert.equal(getTimeBasedTheme(departureAt(8)), 'afternoon');
+  assert.equal(getTimeBasedTheme(departureAt(16)), 'evening');
+  assert.equal(getTimeBasedTheme(departureAt(19)), 'night');
+  assert.equal(getTimeBasedTheme(null, new Date(2026, 0, 1, 7)), 'morning');
+  assert.equal(getTimeBasedTheme('not-a-date', new Date(2026, 0, 1, 13)), 'afternoon');
 });
 
 test('offlineCache persists and loads journey snapshot with fromOfflineCache flag', () => {
