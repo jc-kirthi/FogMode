@@ -19,6 +19,19 @@ Parameters:
       - 14
       - 30
       - 90
+  RailwayProviderEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+  RailwayProviderEndpoint:
+    Type: String
+    Default: ""
+  RailwayProviderSecretArn:
+    Type: String
+    Default: "arn:aws:secretsmanager:ap-south-1:000000000000:secret:railmist-provider-disabled"
+    NoEcho: true
 
 Globals:
   Function:
@@ -55,6 +68,32 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+
+  RailRadarUsageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "dhundh-railradar-usage-${EnvironmentName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: usage_month
+          AttributeType: S
+      KeySchema:
+        - AttributeName: usage_month
+          KeyType: HASH
+  RailRadarObservationCacheTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "dhundh-railradar-cache-${EnvironmentName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: train_number
+          AttributeType: S
+      KeySchema:
+        - AttributeName: train_number
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
 
   CognitoUserPool:
     Type: AWS::Cognito::UserPool
@@ -220,8 +259,7 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource:
-                  - !GetAtt IngestFunction.Arn
-                  - !GetAtt ScheduledMonitorFunction.Arn
+                    - !GetAtt ProviderPollerFunction.Arn
 
   # ------------------------------------------------------------------ Lambdas
   IngestFunction:
@@ -249,6 +287,42 @@ Resources:
               Action:
                 - scheduler:DeleteSchedule
               Resource: "*"
+        - CloudWatchPutMetricPolicy: {}
+
+  ProviderPollerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../
+      Handler: backend.lambdas.provider_poller.lambda_handler
+      Environment:
+        Variables:
+          RAILWAY_PROVIDER_ENABLED: !Ref RailwayProviderEnabled
+          RAILRADAR_PROVIDER_ENABLED: !Ref RailwayProviderEnabled
+          RAILWAY_PROVIDER_ENDPOINT: !Ref RailwayProviderEndpoint
+          RAILWAY_PROVIDER_SECRET_ARN: !Ref RailwayProviderSecretArn
+          RAILRADAR_USAGE_TABLE: !Ref RailRadarUsageTable
+          RAILRADAR_CACHE_TABLE: !Ref RailRadarObservationCacheTable
+          RAILRADAR_MONTHLY_BUDGET: "400"
+          INGEST_LAMBDA_ARN: !GetAtt IngestFunction.Arn
+          SCHEDULED_MONITOR_LAMBDA_ARN: !GetAtt ScheduledMonitorFunction.Arn
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RailRadarUsageTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RailRadarObservationCacheTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt IngestFunction.Arn
+                - !GetAtt ScheduledMonitorFunction.Arn
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Ref RailwayProviderSecretArn
         - CloudWatchPutMetricPolicy: {}
 
   RiskEngineFunction:
@@ -333,7 +407,13 @@ Resources:
         Variables:
           INGEST_LAMBDA_ARN: !GetAtt IngestFunction.Arn
           SCHEDULED_MONITOR_LAMBDA_ARN: !GetAtt ScheduledMonitorFunction.Arn
+          PROVIDER_POLLER_LAMBDA_ARN: !GetAtt ProviderPollerFunction.Arn
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
+          RAILMIST_AUTH_ENABLED: "true"
+          RAILRADAR_PROVIDER_ENABLED: !Ref RailwayProviderEnabled
+          RAILWAY_PROVIDER_SECRET_ARN: !Ref RailwayProviderSecretArn
+          DHUNDH_COGNITO_USER_POOL_ID: !Ref CognitoUserPool
+          DHUNDH_COGNITO_CLIENT_ID: !Ref CognitoUserPoolClient
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref TripsTable

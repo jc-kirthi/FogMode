@@ -89,6 +89,7 @@ class AwsBoto3Runtime:
         self._sns_topic_arn = os.getenv("SNS_TOPIC_ARN", "")
         self._ingest_lambda_arn = os.getenv("INGEST_LAMBDA_ARN", "")
         self._scheduled_monitor_lambda_arn = os.getenv("SCHEDULED_MONITOR_LAMBDA_ARN", "")
+        self._provider_poller_lambda_arn = os.getenv("PROVIDER_POLLER_LAMBDA_ARN", "")
         self._scheduler_role_arn = os.getenv("SCHEDULER_ROLE_ARN", "")
         self._event_handlers: dict[str, list[Callable[[dict[str, Any]], Any]]] = {}
 
@@ -358,8 +359,9 @@ class AwsBoto3Runtime:
     ) -> dict[str, Any]:
         name = f"dhundh-monitor-{journey_id}"
         rate_min = max(1, interval_seconds // 60)
+        poller_arn = self._provider_poller_lambda_arn or self._scheduled_monitor_lambda_arn or self._ingest_lambda_arn
         target = {
-            "Arn": self._scheduled_monitor_lambda_arn or self._ingest_lambda_arn,
+            "Arn": poller_arn,
             "RoleArn": self._scheduler_role_arn,
             "Input": json.dumps({"journey_id": journey_id, "source": "eventbridge_schedule"}),
             "RetryPolicy": {"MaximumRetryAttempts": max_retries},

@@ -702,9 +702,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/providers")
     def get_providers() -> dict[str, Any]:
-        live_url = (os.getenv("DHUNDH_LIVE_RAIL_API_URL") or "").strip()
-        live_key = (os.getenv("DHUNDH_LIVE_RAIL_API_KEY") or "").strip()
-        live_configured = bool(live_url and live_key)
+        railradar_configured = (
+            os.getenv("RAILRADAR_PROVIDER_ENABLED", "false").lower() in {"1", "true", "yes"}
+            and bool(os.getenv("RAILWAY_PROVIDER_SECRET_ARN", "").strip())
+        )
         checked_at = datetime.now(timezone.utc).isoformat()
         return {
             "live_feed_connected": False,
@@ -720,14 +721,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "status": "healthy",
                     "checked_at": checked_at,
                 },
-                "indian_railways_live": {
+                "railradar": {
                     "available": False,
-                    "status": "degraded" if live_configured else "unavailable",
+                    "status": "degraded" if railradar_configured else "unavailable",
                     "checked_at": checked_at,
                     "detail": (
-                        "Configured, but no authorized live adapter is connected."
-                        if live_configured
-                        else "No live provider configuration."
+                        "RailRadar is configured; live polling requires a deployed and enabled poller."
+                        if railradar_configured
+                        else "RailRadar is not configured."
                     ),
                 },
             },
@@ -757,16 +758,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "status_detail": "Active via ingestion endpoints.",
                 },
                 {
-                    "provider_id": "indian_railways_live",
-                    "display_name": "Live Railway Running-Status Adapter",
+                    "provider_id": "railradar",
+                    "display_name": "RailRadar",
                     "source_kind": "LIVE_FEED",
                     "is_live": False,
-                    "configured": live_configured,
+                    "configured": railradar_configured,
                     "requires_api_key": True,
                     "status_detail": (
-                        "Configuration present, but no authorized live adapter is connected."
-                        if live_configured
-                        else "Not connected — no live railway provider configured."
+                        "Configuration present; deployed live polling must be verified."
+                        if railradar_configured
+                        else "Not connected — RailRadar is not configured."
                     ),
                 },
             ],
